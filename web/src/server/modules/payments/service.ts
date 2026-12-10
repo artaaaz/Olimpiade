@@ -20,7 +20,7 @@ import { canReviewUploadedProof, isAllowedPaymentTransition } from "./policies";
  */
 
 const OPEN: PaymentStatus[] = ["PENDING", "PROCESSING"];
-const REUSABLE: PaymentStatus[] = [...OPEN, "AWAITING_VERIFICATION"];
+const REUSABLE: PaymentStatus[] = [...OPEN, "PENDING_VERIFICATION"];
 
 /** Buat (atau pakai ulang) tagihan QRIS untuk pendaftaran VIP. Idempoten per idempotencyKey. */
 export async function createPayment(actor: Actor, registrationId: string, idempotencyKey: string) {
@@ -346,7 +346,7 @@ export async function reviewPaymentProof(actor: Actor, paymentId: string, raw: u
       if (!paid) throw invalidState("Pembayaran sudah diproses.");
       return { status: "PAID" as const };
     }
-    const updated = await tx.payment.updateMany({ where: { id: payment.id, status: "AWAITING_VERIFICATION" }, data: { status: "REJECTED", failureReason: input.note } });
+    const updated = await tx.payment.updateMany({ where: { id: payment.id, status: "PENDING_VERIFICATION" }, data: { status: "REJECTED", failureReason: input.note, manualProofUploadedAt: null } });
     if (updated.count !== 1) throw invalidState("Pembayaran sudah berubah; muat ulang data.");
     await tx.paymentStatusHistory.create({ data: { paymentId: payment.id, actorUserId: actor.id, previous: payment.status, status: "REJECTED", method: "MANUAL", note: input.note } });
     await writeAudit(tx, { actor, action: "PAYMENT.PROOF_REJECT", entityType: "payments", entityId: payment.id, before: { status: payment.status }, after: { status: "REJECTED" }, reason: input.note });
@@ -403,7 +403,7 @@ export async function listPaymentsAdmin(raw: unknown) {
   const f = paymentListSchema.parse(raw);
   const byTab: Record<typeof f.tab, Prisma.PaymentWhereInput> = {
     ALL: {},
-    WAITING: { status: { in: [...OPEN, "AWAITING_VERIFICATION"] } },
+    WAITING: { status: { in: [...OPEN, "PENDING_VERIFICATION"] } },
     PAID: { status: "PAID" },
     ANOMALY: { failureReason: { startsWith: "ANOMALI" } },
     FAILED: { status: { in: ["FAILED", "EXPIRED", "REJECTED"] } },
@@ -491,6 +491,7 @@ export function listMyPayments(userId: string) {
       qrPayload: true,
       createdAt: true,
       manualProofFileKey: true,
+      manualProofUploadedAt: true,
       failureReason: true,
       registration: { select: { id: true, competition: { select: { name: true } } } },
     },

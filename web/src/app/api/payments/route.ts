@@ -9,8 +9,8 @@ export async function GET() {
   if (!actor) return Response.json({ error: { code: "UNAUTHENTICATED", message: "Silakan masuk terlebih dahulu." } }, { status: 401 });
   if (actor.role !== "PARTICIPANT") return Response.json({ error: { code: "FORBIDDEN", message: "Endpoint ini khusus peserta." } }, { status: 403 });
   const payments = await listMyPayments(actor.id);
-  const registrations = await db.registration.findMany({ where: { userId: actor.id, registrationType: "VIP", status: "AWAITING_PAYMENT", payments: { none: { purpose: "REGISTRATION", status: { in: ["PENDING", "PROCESSING", "AWAITING_VERIFICATION"] } } } }, select: { id: true, priceAmount: true, competition: { select: { name: true } } } });
-  return Response.json({ registrations: registrations.map(({ priceAmount, ...registration }) => ({ ...registration, amount: priceAmount.toString() })), payments: payments.map(({ manualProofFileKey, amount, ...payment }) => ({ ...payment, hasProof: Boolean(manualProofFileKey), amount: amount.toString(), proofUrl: manualProofFileKey ? `/api/payments/${payment.id}/proof` : null })) });
+  const registrations = await db.registration.findMany({ where: { userId: actor.id, registrationType: "VIP", status: "AWAITING_PAYMENT", payments: { none: { purpose: "REGISTRATION", status: { in: ["PENDING", "PROCESSING", "PENDING_VERIFICATION"] } } } }, select: { id: true, priceAmount: true, competition: { select: { name: true } } } });
+  return Response.json({ registrations: registrations.map(({ priceAmount, ...registration }) => ({ ...registration, amount: priceAmount.toString() })), payments: payments.map(({ manualProofFileKey, manualProofUploadedAt, amount, ...payment }) => ({ ...payment, hasProof: Boolean(manualProofFileKey), hasUploadedProof: Boolean(manualProofUploadedAt), amount: amount.toString(), proofUrl: manualProofFileKey ? `/api/payments/${payment.id}/proof` : null })) });
 }
 
 export async function POST(request: Request) {

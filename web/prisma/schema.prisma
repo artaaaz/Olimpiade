@@ -111,7 +111,7 @@ enum VipBenefitAccessStatus {
 enum PaymentStatus {
   PENDING
   PROCESSING
-  AWAITING_VERIFICATION
+  PENDING_VERIFICATION
   REJECTED
   PAID
   FAILED
@@ -629,6 +629,8 @@ model Payment {
   verifiedById          String?                    @map("verified_by") @db.Uuid
   verifiedBy            User?                      @relation("PaymentVerifiedBy", fields: [verifiedById], references: [id], onDelete: Restrict)
   manualProofFileKey    String?                    @map("manual_proof_file_key")
+  manualProofUploadedAt DateTime?                  @map("manual_proof_uploaded_at") @db.Timestamptz
+  manualProofUploadKey  String?                    @map("manual_proof_upload_key")
   failureReason         String?                    @map("failure_reason")
   idempotencyKey        String                     @unique @map("idempotency_key")
   createdAt             DateTime                   @default(now()) @map("created_at") @db.Timestamptz
