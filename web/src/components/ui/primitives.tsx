@@ -223,7 +223,7 @@ export function Note({
         "rounded-2xl border p-4 text-sm leading-relaxed",
         tone === "info"
           ? "border-line bg-canvas text-ink-muted"
-          : "border-[#F5D9B5] bg-warning-soft text-[#7a4206]",
+          : "border-warning-line bg-warning-soft text-warning-ink",
         className,
       )}
     >

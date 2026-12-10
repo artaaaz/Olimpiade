@@ -25,7 +25,7 @@ export function LoginForm() {
       {state.error && (
         <div
           role="alert"
-          className="flex items-start gap-2.5 rounded-xl border border-[#F3C4C4] bg-danger-soft p-3.5 text-sm font-semibold text-danger"
+          className="flex items-start gap-2.5 rounded-xl border border-danger-line bg-danger-soft p-3.5 text-sm font-semibold text-danger"
         >
           <Icon name="warning" size={18} className="mt-px flex-none" />
           {state.error}

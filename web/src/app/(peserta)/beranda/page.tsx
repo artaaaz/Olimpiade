@@ -8,13 +8,13 @@ import {
   Card,
   CardHeader,
   IconTile,
-  ProgressBar,
 } from "@/components/ui/primitives";
 import { announcements, currentEvent, journey, stats } from "@/lib/sample-data";
 import { requireParticipant } from "@/server/auth/session";
 import CountUp from "@/components/reactbits/CountUp";
 import { JourneyPanel } from "@/components/peserta/journey-panel";
 import { VipCard } from "@/components/vip-card";
+import { LivePaymentLabel, LiveSubjectCount, LiveSubjectHint, LiveSubjectProgress } from "@/components/peserta/vip-live";
 import { LiquidAsciiTrophy } from "@/components/motion/liquid-ascii-trophy";
 
 export const metadata: Metadata = { title: "Beranda" };
@@ -70,8 +70,8 @@ export default async function BerandaPage() {
         <StatCard
           icon="clipboard"
           label="Mapel terdaftar"
-          value={currentEvent.subjectsChosen}
-          hint={`dari maksimal ${currentEvent.subjectsMax} mapel`}
+          value={<LiveSubjectCount />}
+          hint={<LiveSubjectHint />}
         />
         <StatCard
           icon="star"
@@ -320,24 +320,12 @@ function RegistrationStatus() {
           {currentEvent.status} · {currentEvent.tier}
         </Badge>
       </div>
-      <div className="flex flex-col gap-2">
-        <div className="flex justify-between text-[13px]">
-          <span className="text-ink-muted">Mapel dipilih</span>
-          <span className="font-bold">
-            {currentEvent.subjectsChosen} dari {currentEvent.subjectsMax}
-          </span>
-        </div>
-        <ProgressBar
-          label="Mapel dipilih"
-          value={currentEvent.subjectsChosen}
-          max={currentEvent.subjectsMax}
-        />
-      </div>
+      <LiveSubjectProgress />
       <dl className="flex flex-col gap-2.5 text-[13px]">
         <div className="flex justify-between">
           <dt className="text-ink-muted">Pembayaran</dt>
-          <dd className="font-bold text-success">
-            {currentEvent.paymentLabel}
+          <dd>
+            <LivePaymentLabel />
           </dd>
         </div>
         <div className="flex justify-between">
@@ -364,8 +352,8 @@ function StatCard({
 }: {
   icon: IconName;
   label: string;
-  value: number;
-  hint: string;
+  value: number | React.ReactNode;
+  hint: React.ReactNode;
   tone?: "blue" | "lime";
 }) {
   return (
@@ -376,7 +364,7 @@ function StatCard({
       <span className="flex flex-col gap-0.5">
         <span className="text-[13px] text-ink-muted">{label}</span>
         <span className="tabular text-[26px] leading-tight font-semibold tracking-tight">
-          <CountUp to={value} separator="." duration={1.2} />
+          {typeof value === "number" ? <CountUp to={value} separator="." duration={1.2} /> : value}
         </span>
         <span className="text-xs text-ink-muted">{hint}</span>
       </span>

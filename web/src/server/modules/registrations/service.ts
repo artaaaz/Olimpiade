@@ -1,0 +1,309 @@
+import "server-only";
+import { z } from "zod";
+import type { Prisma, RegistrationStatus } from "@/generated/prisma/client";
+import type { Actor } from "@/server/auth/session";
+import { db, type Tx } from "@/server/db";
+import { writeAudit } from "@/server/lib/audit";
+import { AppError, invalidState, notFound } from "@/server/lib/errors";
+import { isRegistrationOpen } from "@/server/modules/competitions/service";
+import { notify } from "@/server/modules/notifications/service";
+import { getProfile, isProfileComplete } from "@/server/modules/profile/service";
+import { vipTotal, type VipPricing } from "@/lib/pricing";
+
+/**
+ * FC-04 Pendaftaran event.
+ *
+ * Alur status:
+ *   VIP  : AWAITING_PAYMENT → ACTIVE (lunas)        | → CANCELLED
+ *   FREE : PENDING_REVIEW   → ACTIVE / REJECTED     | REJECTED → PENDING_REVIEW (kirim ulang)
+ *   FREE + mode AUTO_APPROVE: langsung ACTIVE
+ */
+
+const requirementInput = z
+  .object({
+    freeRequirementId: z.string().uuid(),
+    valueText: z.string().trim().max(1000).optional(),
+    fileKey: z.string().max(300).optional(),
+    fileKeys: z.array(z.string().max(300)).max(10).default([]),
+  })
+  // Satukan fileKey lama & fileKeys baru → fileKeys selalu berisi semua bukti.
+  .transform((r) => {
+    const fileKeys = [...new Set(r.fileKeys.length ? r.fileKeys : r.fileKey ? [r.fileKey] : [])];
+    return { ...r, fileKeys, fileKey: fileKeys[0] };
+  });
+
+export const registerSchema = z.object({
+  competitionId: z.string().uuid(),
+  registrationType: z.enum(["FREE", "VIP"]),
+  competitionSubjectIds: z.array(z.string().uuid()).min(1, "Pilih minimal satu mata pelajaran"),
+  agreeTerms: z.literal(true, { error: "Setujui syarat & ketentuan" }),
+  requirements: z.array(requirementInput).default([]),
+});
+
+export async function register(actor: Actor, raw: unknown) {
+  const input = registerSchema.parse(raw);
+  const subjectIds = [...new Set(input.competitionSubjectIds)];
+
+  const profile = await getProfile(actor.id);
+  if (!isProfileComplete(profile)) throw invalidState("Lengkapi profil terlebih dahulu.");
+
+  return db.$transaction(async (tx) => {
+    const c = await tx.competition.findUnique({
+      where: { id: input.competitionId },
+      include: { subjects: { include: { subject: true } }, freeRequirements: { where: { isActive: true } } },
+    });
+    if (!c) throw notFound("Event");
+    if (!isRegistrationOpen(c)) throw new AppError("WINDOW_CLOSED", "Pendaftaran event ini sedang tidak dibuka.");
+
+    const isVip = input.registrationType === "VIP";
+    if (isVip && !c.vipRegistrationEnabled) throw invalidState("Jalur VIP tidak tersedia untuk event ini.");
+    if (!isVip && !c.freeRegistrationEnabled) throw invalidState("Jalur Gratis tidak tersedia untuk event ini.");
+
+    const max = isVip ? c.maxSubjectsVip : c.maxSubjectsFree;
+    if (subjectIds.length > max) throw new AppError("VALIDATION", `Maksimal ${max} mata pelajaran.`);
+
+    // Mapel harus milik event ini & sesuai jenjang peserta (DV-09).
+    const byId = new Map(c.subjects.map((s) => [s.id, s]));
+    for (const id of subjectIds) {
+      const cs = byId.get(id);
+      if (!cs) throw new AppError("VALIDATION", "Mata pelajaran tidak tersedia di event ini.");
+      if (cs.subject.educationLevelId !== profile!.educationLevelId) {
+        throw new AppError("VALIDATION", `${cs.subject.name} tidak sesuai jenjang di profilmu.`);
+      }
+    }
+
+    // Syarat jalur Gratis wajib lengkap.
+    if (!isVip) {
+      const given = new Map(input.requirements.map((r) => [r.freeRequirementId, r]));
+      for (const req of c.freeRequirements) {
+        const g = given.get(req.id);
+        const filled = g && (req.inputType === "FILE_UPLOAD" ? g.fileKeys.length >= req.minFiles : !!g.valueText);
+        if (req.isRequired && !filled) {
+          const need = req.inputType === "FILE_UPLOAD" && req.minFiles > 1 ? ` (minimal ${req.minFiles} bukti)` : "";
+          throw new AppError("VALIDATION", `Syarat "${req.title}" belum dipenuhi${need}.`);
+        }
+      }
+    }
+
+    const existing = await tx.registration.findUnique({
+      where: { userId_competitionId: { userId: actor.id, competitionId: c.id } },
+    });
+    if (existing && existing.status !== "CANCELLED") {
+      throw new AppError("CONFLICT", "Kamu sudah terdaftar di event ini.");
+    }
+
+    const now = new Date();
+    const autoApprove = !isVip && c.freeRegistrationMode === "AUTO_APPROVE";
+    const status: RegistrationStatus = isVip ? "AWAITING_PAYMENT" : autoApprove ? "ACTIVE" : "PENDING_REVIEW";
+
+    const data = {
+      registrationType: input.registrationType,
+      status,
+      educationLevelId: profile!.educationLevelId!,
+      schoolNameSnapshot: profile!.schoolName,
+      fullNameSnapshot: profile!.fullName,
+      // VIP: harga dasar + mapel tambahan (mis. Rp30.000 termasuk 1 mapel, +Rp10.000/mapel).
+      priceAmount: isVip ? vipPriceOf(c, subjectIds.length) : BigInt(0),
+      submittedAt: now,
+      activatedAt: status === "ACTIVE" ? now : null,
+      subjectsLockedAt: status === "ACTIVE" ? now : null,
+      reviewNote: null,
+      reviewedById: null,
+    } satisfies Prisma.RegistrationUncheckedUpdateInput;
+
+    // Pendaftaran yang pernah dibatalkan dipakai ulang (UQ-08: satu per peserta per event).
+    let reg;
+    if (existing) {
+      await tx.registrationSubject.deleteMany({ where: { registrationId: existing.id } });
+      await tx.registrationRequirementSubmission.deleteMany({ where: { registrationId: existing.id } });
+      reg = await tx.registration.update({ where: { id: existing.id }, data });
+    } else {
+      reg = await tx.registration.create({ data: { ...data, userId: actor.id, competitionId: c.id } });
+    }
+
+    await tx.registrationSubject.createMany({
+      data: subjectIds.map((competitionSubjectId) => ({ registrationId: reg.id, competitionSubjectId })),
+    });
+    if (!isVip && input.requirements.length) {
+      await tx.registrationRequirementSubmission.createMany({
+        data: input.requirements.map((r) => ({
+          ...r,
+          registrationId: reg.id,
+          status: autoApprove ? "APPROVED" : "SUBMITTED",
+        })),
+      });
+    }
+
+    await writeAudit(tx, { actor, action: "REGISTRATION.SUBMIT", entityType: "registrations", entityId: reg.id, after: { status, type: input.registrationType, subjects: subjectIds } });
+    await notify(
+      tx,
+      actor.id,
+      status === "ACTIVE" ? "REGISTRATION_ACTIVE" : "REGISTRATION_SUBMITTED",
+      isVip
+        ? `Selesaikan pembayaran VIP untuk ${c.name} agar pendaftaranmu aktif.`
+        : status === "ACTIVE"
+          ? `Kamu resmi terdaftar di ${c.name}.`
+          : `Syarat pendaftaran Gratis ${c.name} sedang diperiksa panitia.`,
+    );
+    return reg;
+  });
+}
+
+type PricedCompetition = { vipPrice: bigint; vipIncludedSubjects: number; vipExtraSubjectPrice: bigint };
+
+/** Aturan harga VIP sebuah event dalam bentuk yang dipakai `@/lib/pricing`. */
+export function pricingOf(c: PricedCompetition): VipPricing {
+  return {
+    vipPrice: Number(c.vipPrice),
+    vipIncludedSubjects: c.vipIncludedSubjects,
+    vipExtraSubjectPrice: Number(c.vipExtraSubjectPrice),
+  };
+}
+
+/** Total harga VIP untuk sejumlah mapel, dihitung di server (tidak percaya angka dari klien). */
+export function vipPriceOf(c: PricedCompetition, subjectCount: number): bigint {
+  return BigInt(vipTotal(subjectCount, pricingOf(c)));
+}
+
+/** Dipanggil saat pembayaran lunas / syarat disetujui. Wajib di dalam transaksi. */
+export async function activateRegistration(tx: Tx, registrationId: string, now = new Date()) {
+  const res = await tx.registration.updateMany({
+    where: { id: registrationId, status: { in: ["AWAITING_PAYMENT", "PENDING_REVIEW"] } },
+    data: { status: "ACTIVE", activatedAt: now, subjectsLockedAt: now },
+  });
+  return res.count === 1;
+}
+
+export const reviewSchema = z.discriminatedUnion("decision", [
+  z.object({ decision: z.literal("APPROVE"), note: z.string().trim().max(500).optional() }),
+  z.object({ decision: z.literal("REJECT"), note: z.string().trim().min(5, "Alasan penolakan minimal 5 karakter").max(500) }),
+]);
+
+/** UI-ADM-04 Review syarat jalur Gratis. */
+export async function reviewFreeRegistration(actor: Actor, registrationId: string, raw: unknown) {
+  const input = reviewSchema.parse(raw);
+  return db.$transaction(async (tx) => {
+    const reg = await tx.registration.findUnique({ where: { id: registrationId }, include: { competition: true } });
+    if (!reg) throw notFound("Pendaftaran");
+    if (reg.registrationType !== "FREE" || reg.status !== "PENDING_REVIEW") {
+      throw invalidState("Pendaftaran ini tidak sedang menunggu review.");
+    }
+    const now = new Date();
+    const approve = input.decision === "APPROVE";
+    await tx.registrationRequirementSubmission.updateMany({
+      where: { registrationId },
+      data: { status: approve ? "APPROVED" : "REJECTED", reviewedById: actor.id, reviewedAt: now, reviewNote: input.note },
+    });
+    if (approve) await activateRegistration(tx, registrationId, now);
+    const updated = await tx.registration.update({
+      where: { id: registrationId },
+      data: { reviewedById: actor.id, reviewNote: input.note, ...(approve ? {} : { status: "REJECTED" }) },
+    });
+    await writeAudit(tx, { actor, action: approve ? "REGISTRATION.APPROVE" : "REGISTRATION.REJECT", entityType: "registrations", entityId: registrationId, before: { status: reg.status }, after: { status: updated.status }, reason: input.note });
+    await notify(
+      tx,
+      reg.userId,
+      approve ? "REGISTRATION_ACTIVE" : "REGISTRATION_REJECTED",
+      approve
+        ? `Syarat Gratis disetujui. Kamu resmi terdaftar di ${reg.competition.name}.`
+        : `Syarat Gratis ditolak: ${input.note}. Perbaiki syarat atau pilih jalur VIP.`,
+      { email: true },
+    );
+    return updated;
+  });
+}
+
+/** Peserta mengirim ulang syarat setelah ditolak. */
+export async function resubmitRequirements(actor: Actor, registrationId: string, raw: unknown) {
+  const requirements = z.array(requirementInput).min(1).parse(raw);
+  return db.$transaction(async (tx) => {
+    const reg = await tx.registration.findFirst({ where: { id: registrationId, userId: actor.id } });
+    if (!reg) throw notFound("Pendaftaran");
+    if (reg.status !== "REJECTED") throw invalidState("Syarat hanya bisa dikirim ulang setelah ditolak.");
+    for (const r of requirements) {
+      await tx.registrationRequirementSubmission.upsert({
+        where: { registrationId_freeRequirementId: { registrationId, freeRequirementId: r.freeRequirementId } },
+        create: { ...r, registrationId },
+        update: { ...r, status: "SUBMITTED", reviewedAt: null, reviewedById: null, reviewNote: null },
+      });
+    }
+    return tx.registration.update({ where: { id: registrationId }, data: { status: "PENDING_REVIEW", submittedAt: new Date() } });
+  });
+}
+
+/** Peserta membatalkan pendaftaran yang belum aktif. */
+export async function cancelRegistration(actor: Actor, registrationId: string) {
+  return db.$transaction(async (tx) => {
+    const reg = await tx.registration.findFirst({ where: { id: registrationId, userId: actor.id } });
+    if (!reg) throw notFound("Pendaftaran");
+    if (!["DRAFT", "AWAITING_PAYMENT", "PENDING_REVIEW", "REJECTED"].includes(reg.status)) {
+      throw invalidState("Pendaftaran yang sudah aktif tidak bisa dibatalkan (tanpa refund).");
+    }
+    await tx.payment.updateMany({ where: { registrationId, status: "PENDING" }, data: { status: "CANCELLED" } });
+    await writeAudit(tx, { actor, action: "REGISTRATION.CANCEL", entityType: "registrations", entityId: registrationId, before: { status: reg.status }, after: { status: "CANCELLED" } });
+    return tx.registration.update({ where: { id: registrationId }, data: { status: "CANCELLED" } });
+  });
+}
+
+/** My Competition: pendaftaran peserta beserta mapel & sesi ujian. */
+export function listMyRegistrations(userId: string) {
+  return db.registration.findMany({
+    where: { userId, status: { not: "CANCELLED" } },
+    orderBy: { createdAt: "desc" },
+    include: {
+      competition: true,
+      subjects: {
+        include: {
+          competitionSubject: { include: { subject: true } },
+          examSession: { select: { id: true, status: true, startedAt: true, deadlineAt: true, submittedAt: true } },
+        },
+      },
+      payments: { orderBy: { createdAt: "desc" }, take: 1 },
+      submissions: { include: { freeRequirement: true } },
+    },
+  });
+}
+
+export const adminListSchema = z.object({
+  competitionId: z.string().uuid().optional(),
+  status: z.enum(["DRAFT", "AWAITING_PAYMENT", "PENDING_REVIEW", "ACTIVE", "REJECTED", "CANCELLED"]).optional(),
+  type: z.enum(["FREE", "VIP"]).optional(),
+  q: z.string().trim().max(100).optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(200).default(25),
+});
+
+/** UI-ADM-04 Daftar pendaftaran (filter + pencarian + halaman). */
+export async function listRegistrationsAdmin(raw: unknown) {
+  const f = adminListSchema.parse(raw);
+  const where: Prisma.RegistrationWhereInput = {
+    ...(f.competitionId ? { competitionId: f.competitionId } : {}),
+    ...(f.status ? { status: f.status } : {}),
+    ...(f.type ? { registrationType: f.type } : {}),
+    ...(f.q
+      ? {
+          OR: [
+            { fullNameSnapshot: { contains: f.q, mode: "insensitive" } },
+            { schoolNameSnapshot: { contains: f.q, mode: "insensitive" } },
+            { user: { email: { contains: f.q, mode: "insensitive" } } },
+          ],
+        }
+      : {}),
+  };
+  const [total, rows] = await db.$transaction([
+    db.registration.count({ where }),
+    db.registration.findMany({
+      where,
+      orderBy: { createdAt: "desc" },
+      skip: (f.page - 1) * f.pageSize,
+      take: f.pageSize,
+      include: {
+        user: { select: { email: true } },
+        educationLevel: true,
+        competition: { select: { name: true } },
+        _count: { select: { subjects: true } },
+      },
+    }),
+  ]);
+  return { total, page: f.page, pageSize: f.pageSize, rows };
+}

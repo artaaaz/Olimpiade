@@ -2,7 +2,9 @@ import type { Metadata } from "next";
 import { Icon } from "@/components/ui/icon";
 import { Badge, IconTile } from "@/components/ui/primitives";
 import { formatRupiah, openEvent } from "@/lib/sample/event";
+import { VipPriceGuide } from "@/components/vip-price-guide";
 import { GuideCard, SubjectsByLevel } from "./event-interactive";
+import { MySubjectsCard } from "./my-subjects-card";
 import { Breadcrumb, Steps } from "./steps";
 
 export const metadata: Metadata = { title: "Pilih Event" };
@@ -53,10 +55,11 @@ export default function EventPage() {
               <div className="flex flex-col gap-1.5 rounded-2xl border border-line p-4">
                 <span className="text-[15px] font-bold">Gratis</span>
                 <span className="text-[13px] leading-normal text-ink-muted">
-                  Lengkapi syarat pendaftaran gratis. Ditinjau panitia.
+                  Syarat: pasang twibbon, story IG, tag minimal 5 teman di komentar, dan share ke
+                  minimal 5 grup. Ditinjau panitia.
                 </span>
               </div>
-              <div className="flex flex-col gap-1.5 rounded-2xl border-2 border-brand-blue bg-[#F7F8FF] p-[15px]">
+              <div className="flex flex-col gap-1.5 rounded-2xl border-2 border-brand-blue bg-brand-blue-tint p-[15px]">
                 <span className="flex items-center justify-between">
                   <span className="text-[15px] font-bold">VIP</span>
                   <span className="tabular text-lg font-semibold text-brand-blue-deep">
@@ -64,10 +67,21 @@ export default function EventPage() {
                   </span>
                 </span>
                 <span className="text-[13px] leading-normal text-ink-muted">
-                  Bayar dengan QRIS. Pendaftaran langsung aktif setelah lunas.
+                  Sudah dapat {openEvent.vipIncluded} mapel, +{formatRupiah(openEvent.vipExtra)} tiap tambah 1 mapel
+                  (maks. {openEvent.maxSubjectsVip}). Bayar dengan QRIS, langsung aktif setelah lunas.
                 </span>
               </div>
             </div>
+
+            <VipPriceGuide
+              pricing={{
+                vipPrice: openEvent.vipPrice,
+                vipIncludedSubjects: openEvent.vipIncluded,
+                vipExtraSubjectPrice: openEvent.vipExtra,
+              }}
+              max={openEvent.maxSubjectsVip}
+              className="rounded-2xl bg-canvas p-4"
+            />
 
             <p className="text-xs text-ink-muted">
               Mapel Penalaran (Perguruan Tinggi) berdurasi 90 menit. Pembayaran tidak dapat
@@ -79,9 +93,11 @@ export default function EventPage() {
         <GuideCard />
       </section>
 
+      <MySubjectsCard />
+
       <SubjectsByLevel />
 
-      <section className="flex flex-wrap items-center gap-4 rounded-3xl border border-dashed border-[#C9CCE0] bg-surface p-6 sm:p-7">
+      <section className="flex flex-wrap items-center gap-4 rounded-3xl border border-dashed border-line-strong bg-surface p-6 sm:p-7">
         <IconTile tone="gray" className="size-12 rounded-[14px]">
           <Icon name="calendar" />
         </IconTile>

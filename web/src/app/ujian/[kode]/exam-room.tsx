@@ -257,7 +257,7 @@ export function ExamRoom({ exam }: { exam: ExamPackage }) {
                     "flex min-h-14 cursor-pointer items-center gap-3.5 rounded-[14px] border-2 px-4 py-2.5 text-[15px] transition has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-brand-blue sm:text-base",
                     checked
                       ? "border-brand-blue bg-brand-blue-soft"
-                      : "border-line bg-surface hover:border-[#C9CCE0]",
+                      : "border-line bg-surface hover:border-line-strong",
                   )}
                 >
                   <input
@@ -514,7 +514,7 @@ function Navigator({
                   ? "border-brand-navy bg-surface text-ink"
                   : done
                     ? "border-brand-blue bg-brand-blue text-white"
-                    : "border-[#C9CCE0] bg-surface text-ink",
+                    : "border-line-strong bg-surface text-ink",
               )}
             >
               {n}
@@ -532,7 +532,7 @@ function Navigator({
         <Legend swatch={<span className="size-4 rounded-[5px] bg-brand-blue" />}>Sudah dijawab</Legend>
         <Legend swatch={<span className="size-4 rounded-[5px] border-2 border-brand-navy bg-surface" />}>Sedang dibuka</Legend>
         <Legend swatch={<span className="size-3 rounded-full border-2 border-brand-navy bg-brand-lime" />}>Ditandai ragu-ragu</Legend>
-        <Legend swatch={<span className="size-4 rounded-[5px] border border-[#C9CCE0] bg-surface" />}>Belum dijawab</Legend>
+        <Legend swatch={<span className="size-4 rounded-[5px] border border-line-strong bg-surface" />}>Belum dijawab</Legend>
       </ul>
     </div>
   );

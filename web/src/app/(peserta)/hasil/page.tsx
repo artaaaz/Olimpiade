@@ -131,7 +131,7 @@ function PublishedResult({ rows }: { rows: BoardRow[] }) {
               <ButtonLink href="/merchandise" variant="navy">
                 Lihat merchandise
               </ButtonLink>
-              <ButtonLink href="/beranda" variant="ghost" className="px-3.5 text-brand-navy hover:bg-brand-navy/5 hover:text-brand-navy">
+              <ButtonLink href="/beranda" variant="ghost" className="px-3.5 text-ink hover:bg-canvas hover:text-ink">
                 Nanti saja
               </ButtonLink>
             </div>

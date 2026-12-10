@@ -16,3 +16,9 @@ function createClient() {
 export const db = globalForPrisma.prisma ?? createClient();
 
 if (env.NODE_ENV !== "production") globalForPrisma.prisma = db;
+
+/** Klien di dalam db.$transaction(async (tx) => ...). */
+export type Tx = Omit<
+  PrismaClient,
+  "$connect" | "$disconnect" | "$on" | "$transaction" | "$extends"
+>;

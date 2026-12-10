@@ -1,5 +1,8 @@
 @import "tailwindcss";
 
+/* Dark mode berbasis class `.dark` di <html> (diatur ThemeToggle, disimpan di localStorage). */
+@custom-variant dark (&:where(.dark, .dark *));
+
 /*
  * Token warna Aksara Champion (sesuai canvas UI peserta).
  * Aturan kontras: teks putih TIDAK boleh di atas brand-sky (#33A4FA),
@@ -9,6 +12,7 @@
   --color-brand-blue: #3a4efb;
   --color-brand-blue-deep: #2f3fd9;
   --color-brand-blue-soft: #eef0ff;
+  --color-brand-blue-tint: #f7f8ff;
   --color-brand-sky: #33a4fa;
   --color-brand-lime: #e3ff3b;
   --color-brand-lime-soft: #f6ffc8;
@@ -21,13 +25,17 @@
   --color-ink-muted: #5b6075;
   --color-line: #e6e8f2;
   --color-line-soft: #eef0f6;
+  --color-line-strong: #c9cce0;
 
   --color-success: #15803d;
   --color-success-soft: #e8f6ec;
   --color-warning: #b25e09;
   --color-warning-soft: #fff4e5;
+  --color-warning-ink: #7a4206;
+  --color-warning-line: #f5d9b5;
   --color-danger: #c62828;
   --color-danger-soft: #fdecec;
+  --color-danger-line: #f3c4c4;
 
   --font-sans: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
 
@@ -50,6 +58,34 @@
 
 :root {
   color-scheme: light;
+}
+
+/*
+ * Tema gelap: cukup menimpa token. Warna merek (biru, lime, navy) tetap,
+ * permukaan & teks dibalik. Kontras teks utama ≥ 7:1, teks sekunder ≥ 4.5:1.
+ */
+.dark {
+  color-scheme: dark;
+  --color-surface: #1b1e33;
+  --color-canvas: #11131f;
+  --color-ink: #eceefa;
+  --color-ink-muted: #a6abc6;
+  --color-line: #2d3150;
+  --color-line-soft: #262a45;
+  --color-line-strong: #454b72;
+  --color-brand-blue-soft: #262c5e;
+  --color-brand-blue-tint: #1f2450;
+  --color-brand-blue-deep: #aab3ff;
+  --color-brand-navy: #2a2f55;
+  --color-success: #4ade80;
+  --color-success-soft: #12301f;
+  --color-warning: #f5a524;
+  --color-warning-soft: #33240f;
+  --color-warning-ink: #ffd28a;
+  --color-warning-line: #5a3d12;
+  --color-danger: #ff7b7b;
+  --color-danger-soft: #3a1618;
+  --color-danger-line: #5c2326;
 }
 
 body {

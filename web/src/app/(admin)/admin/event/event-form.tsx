@@ -26,6 +26,7 @@ import {
   slugify,
   toLocalInput,
 } from "./event-utils";
+import { vipTotal } from "@/lib/pricing";
 
 const levelList = adminLevels.filter((l) => l.active).sort((a, b) => a.sortOrder - b.sortOrder);
 
@@ -40,8 +41,10 @@ export function blankEvent(id: string): AdminEvent {
     regOpen: "2027-02-01T08:00:00+07:00",
     regClose: "2027-02-20T23:59:00+07:00",
     vipPrice: 30000,
+    vipIncluded: 5,
+    vipExtra: 10000,
     maxFree: 5,
-    maxVip: 5,
+    maxVip: 10,
     freeMode: "REVIEW",
     guidebook: null,
     registrants: 0,
@@ -162,7 +165,9 @@ export function EventForm({
     if (!d.levels.length) e.levels = "Pilih minimal satu jenjang.";
     if (!d.regOpen || !d.regClose || d.regOpen >= d.regClose) e.period = "Pembukaan harus sebelum penutupan.";
     if (d.vipPrice < 0) e.vipPrice = "Harga tidak boleh negatif.";
-    const maxAllowed = Math.max(1, d.subjects.length || 5);
+    if (d.vipExtra < 0) e.vipExtra = "Harga tidak boleh negatif.";
+    if (d.vipIncluded < 0 || d.vipIncluded > d.maxVip) e.vipIncluded = `Isi 0–${d.maxVip} mapel.`;
+    const maxAllowed = Math.max(1, d.subjects.length || 20);
     if (d.maxFree < 1 || d.maxFree > maxAllowed || d.maxVip < 1 || d.maxVip > maxAllowed)
       e.max = `Batas mapel 1–${maxAllowed}.`;
     if (d.subjects.some((s) => s.duration < 1 || s.duration > 300)) e.subjects = "Durasi tiap mapel 1–300 menit.";
@@ -319,7 +324,42 @@ export function EventForm({
               )}
             </Field>
           </div>
-          {!isNew && d.vipPrice !== initial.vipPrice && (
+          <div className="grid gap-4 sm:grid-cols-3">
+            <Field label="Mapel termasuk harga VIP" hint={err("vipIncluded") || "Jumlah mapel tanpa biaya tambahan"}>
+              {(id) => (
+                <TextInput
+                  id={id}
+                  type="number"
+                  min={0}
+                  value={d.vipIncluded}
+                  onChange={(ev) => setD({ ...d, vipIncluded: Number(ev.target.value) })}
+                />
+              )}
+            </Field>
+            <Field label="Biaya per mapel tambahan (Rp)" hint={err("vipExtra") || rupiah(d.vipExtra || 0)}>
+              {(id) => (
+                <TextInput
+                  id={id}
+                  type="number"
+                  min={0}
+                  step={1000}
+                  value={d.vipExtra}
+                  onChange={(ev) => setD({ ...d, vipExtra: Number(ev.target.value) })}
+                />
+              )}
+            </Field>
+            <Field label="Contoh total VIP">
+              {() => (
+                <span className="tabular flex min-h-11 items-center text-sm font-semibold">
+                  {Array.from({ length: Math.max(1, d.maxVip) }, (_, i) => i + 1)
+                    .filter((n) => n === Math.max(1, d.vipIncluded) || n === d.vipIncluded + 1 || n === d.maxVip)
+                    .map((n) => `${n} mapel ${rupiah(vipTotal(n, { vipPrice: d.vipPrice, vipIncludedSubjects: d.vipIncluded, vipExtraSubjectPrice: d.vipExtra }))}`)
+                    .join(" · ")}
+                </span>
+              )}
+            </Field>
+          </div>
+          {!isNew && (d.vipPrice !== initial.vipPrice || d.vipExtra !== initial.vipExtra || d.vipIncluded !== initial.vipIncluded) && (
             <Note tone="warning">
               Harga VIP baru hanya berlaku untuk tagihan berikutnya. Tagihan QRIS yang sedang berjalan tidak berubah
               (FRL-PAY-03).

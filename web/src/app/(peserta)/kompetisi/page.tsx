@@ -9,6 +9,8 @@ import {
   readySubject,
   upcomingSubjects,
 } from "@/lib/sample/kompetisi";
+import { AddSubjects } from "./add-subjects";
+import { AddedSubjectList } from "./added-subject-list";
 import { DeviceCheck } from "./device-check";
 
 export const metadata: Metadata = { title: "My Competition" };
@@ -84,6 +86,12 @@ export default function KompetisiPage() {
               </span>
             </article>
           ))}
+
+          {/* Mapel tambahan yang sudah lunas */}
+          <AddedSubjectList />
+
+          {/* Tambah mapel (VIP aktif) */}
+          <AddSubjects />
 
           {/* Komposisi soal */}
           <Card className="flex flex-col gap-3.5 rounded-[20px] sm:p-5">

@@ -1,5 +1,19 @@
-// Skema awal: hanya modul autentikasi (users + user_sessions).
-// Tabel lain menyusul mengikuti 04-TECHNICAL/Database-Specification.md.
+// =============================================================================
+// AKSARA CHAMPION — skema database lengkap (32 tabel)
+// Acuan: AKSARA-CHAMPION-DOCUMENTATION/04-TECHNICAL/Database-Specification.md
+//
+// Penyesuaian terhadap spesifikasi (disengaja):
+// - Enum memakai tipe ENUM PostgreSQL lewat Prisma (spesifikasi: text + CHECK)
+//   supaya tipe di TypeScript ikut aman. Menambah nilai enum cukup lewat migrasi.
+// - Peran: SUPER_ADMIN, ADMIN (= PANITIA di dokumen), EXAMINER, PARTICIPANT (= PESERTA).
+// - user_sessions.id = hash SHA-256 token (spesifikasi: id uuid + token_hash terpisah).
+// - users.name tetap ada untuk nama tampilan staf; nama resmi peserta di participant_profiles.
+// - Partial unique index & CHECK constraint yang tidak didukung Prisma ditulis manual
+//   di migrasi (lihat prisma/migrations/*_full_schema/migration.sql, bagian bawah).
+//
+// Konvensi: uang = BigInt Rupiah penuh; waktu = timestamptz (UTC);
+// PK entitas = UUID v7; PK tabel log = BIGINT identity.
+// =============================================================================
 
 generator client {
   provider = "prisma-client"
@@ -10,42 +24,997 @@ datasource db {
   provider = "postgresql"
 }
 
+// ---------------------------------------------------------------- ENUM ------
+
 enum UserRole {
   SUPER_ADMIN
-  ADMIN
+  ADMIN // Panitia
+  EXAMINER // Penyusun soal
   PARTICIPANT
 }
 
 enum UserStatus {
+  PENDING_VERIFICATION
   ACTIVE
   SUSPENDED
+  DEACTIVATED
 }
 
-model User {
-  id           String        @id @default(uuid()) @db.Uuid
-  email        String        @unique
-  name         String
-  passwordHash String        @map("password_hash")
-  role         UserRole      @default(PARTICIPANT)
-  status       UserStatus    @default(ACTIVE)
-  lastLoginAt  DateTime?     @map("last_login_at") @db.Timestamptz
-  createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt    DateTime      @updatedAt @map("updated_at") @db.Timestamptz
-  sessions     UserSession[]
+enum AuthTokenType {
+  EMAIL_VERIFICATION
+  PASSWORD_RESET
+}
 
+enum CompetitionStatus {
+  DRAFT
+  PUBLISHED
+  REGISTRATION_CLOSED
+  ONGOING
+  COMPLETED
+  ARCHIVED
+}
+
+enum FreeRegistrationMode {
+  AUTO_APPROVE
+  REVIEW
+}
+
+enum PackageStatus {
+  DRAFT
+  VALIDATED
+  LOCKED
+}
+
+enum CompetitionSubjectStatus {
+  SCHEDULED
+  ONGOING
+  CLOSED
+  SCORED
+  RANKED
+  PUBLISHED
+}
+
+enum RequirementInputType {
+  CHECKBOX
+  FILE_UPLOAD
+  URL
+  TEXT
+}
+
+enum RegistrationType {
+  FREE
+  VIP
+}
+
+enum RegistrationStatus {
+  DRAFT
+  AWAITING_PAYMENT
+  PENDING_REVIEW
+  ACTIVE
+  REJECTED
+  CANCELLED
+}
+
+enum SubmissionStatus {
+  SUBMITTED
+  APPROVED
+  REJECTED
+}
+
+enum PaymentStatus {
+  PENDING
+  PROCESSING
+  PAID
+  FAILED
+  EXPIRED
+  CANCELLED
+}
+
+/// REGISTRATION = tagihan pendaftaran VIP; SUBJECT_ADDON = tagihan tambah mapel setelah VIP aktif.
+enum PaymentPurpose {
+  REGISTRATION
+  SUBJECT_ADDON
+}
+
+enum PaymentVerificationMethod {
+  WEBHOOK
+  INQUIRY
+  MANUAL
+}
+
+enum WebhookProcessingStatus {
+  RECEIVED
+  PROCESSED
+  IGNORED_DUPLICATE
+  INVALID
+  ERROR
+}
+
+enum Difficulty {
+  EASY
+  MEDIUM
+  HARD
+  VERY_HARD
+}
+
+enum QuestionType {
+  SINGLE_CHOICE
+}
+
+enum QuestionStatus {
+  DRAFT
+  REVIEW
+  APPROVED
+  ARCHIVED
+}
+
+enum ExamSessionStatus {
+  IN_PROGRESS
+  SUBMITTED
+  SCORED
+  VOID
+}
+
+enum SubmitType {
+  MANUAL
+  AUTO
+  ADMIN
+}
+
+enum ExamEventType {
+  VISIBILITY_HIDDEN
+  VISIBILITY_VISIBLE
+  WINDOW_BLUR
+  WINDOW_FOCUS
+  FULLSCREEN_EXIT
+  RECONNECT
+  OFFLINE
+  RESUME
+  MULTI_TAB_DETECTED
+  COPY_ATTEMPT
+  PASTE_ATTEMPT
+}
+
+enum RankingRunStatus {
+  DRAFT
+  PUBLISHED
+  SUPERSEDED
+}
+
+enum RankingScope {
+  PER_SUBJECT
+  PER_LEVEL
+}
+
+enum CertificateType {
+  PARTICIPATION
+  WINNER
+}
+
+enum CertificateStatus {
+  PENDING
+  ISSUED
+  FAILED
+  REVOKED
+}
+
+enum AnnouncementAudience {
+  PUBLIC
+  PARTICIPANTS
+  REGISTERED_IN_COMPETITION
+}
+
+enum AnnouncementStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum NotificationChannel {
+  IN_APP
+  EMAIL
+}
+
+enum NotificationDeliveryStatus {
+  PENDING
+  SENT
+  FAILED
+  READ
+}
+
+enum MerchandiseStatus {
+  DRAFT
+  ACTIVE
+  INACTIVE
+}
+
+// ------------------------------------------------- M-02 AUTENTIKASI ---------
+
+/// 5.1 users — identitas semua aktor (peserta & staf).
+model User {
+  id                 String     @id @default(uuid(7)) @db.Uuid
+  /// Disimpan lowercase + trim (dinormalisasi aplikasi).
+  email              String     @unique
+  name               String
+  passwordHash       String     @map("password_hash")
+  role               UserRole   @default(PARTICIPANT)
+  status             UserStatus @default(ACTIVE)
+  emailVerifiedAt    DateTime?  @map("email_verified_at") @db.Timestamptz
+  mfaEnabled         Boolean    @default(false) @map("mfa_enabled")
+  mfaSecretEncrypted String?    @map("mfa_secret_encrypted")
+  lastLoginAt        DateTime?  @map("last_login_at") @db.Timestamptz
+  failedLoginCount   Int        @default(0) @map("failed_login_count")
+  lockedUntil        DateTime?  @map("locked_until") @db.Timestamptz
+  anonymizedAt       DateTime?  @map("anonymized_at") @db.Timestamptz
+  createdAt          DateTime   @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt          DateTime   @updatedAt @map("updated_at") @db.Timestamptz
+
+  profile       ParticipantProfile?
+  sessions      UserSession[]
+  authTokens    AuthToken[]
+  registrations Registration[]       @relation("RegistrationOwner")
+  examSessions  ExamSession[]
+  certificates  Certificate[]
+  notifications Notification[]
+  loyalty       LoyaltyTransaction[] @relation("LoyaltyOwner")
+  rankings      RankingResult[]
+
+  // Jejak aktor staf
+  competitionsCreated   Competition[]                       @relation("CompetitionCreatedBy")
+  competitionsUpdated   Competition[]                       @relation("CompetitionUpdatedBy")
+  registrationsReviewed Registration[]                      @relation("RegistrationReviewedBy")
+  submissionsReviewed   RegistrationRequirementSubmission[] @relation("SubmissionReviewedBy")
+  paymentsVerified      Payment[]                           @relation("PaymentVerifiedBy")
+  questionsCreated      Question[]                          @relation("QuestionCreatedBy")
+  questionsUpdated      Question[]                          @relation("QuestionUpdatedBy")
+  rankingRunsComputed   RankingRun[]                        @relation("RankingComputedBy")
+  rankingRunsPublished  RankingRun[]                        @relation("RankingPublishedBy")
+  announcementsCreated  Announcement[]
+  merchandiseCreated    MerchandiseProduct[]                @relation("MerchCreatedBy")
+  merchandiseUpdated    MerchandiseProduct[]                @relation("MerchUpdatedBy")
+  loyaltyCreated        LoyaltyTransaction[]                @relation("LoyaltyCreatedBy")
+  auditLogs             AuditLog[]
+  settingsUpdated       Setting[]
+
+  @@index([role, status])
   @@map("users")
 }
 
+/// 5.3 user_sessions — id = hash SHA-256 dari token di cookie; token asli tidak disimpan.
 model UserSession {
-  // id = hash SHA-256 dari token di cookie; token asli tidak disimpan.
-  id        String    @id
-  userId    String    @map("user_id") @db.Uuid
-  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  expiresAt DateTime  @map("expires_at") @db.Timestamptz
-  revokedAt DateTime? @map("revoked_at") @db.Timestamptz
-  userAgent String?   @map("user_agent")
-  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  id            String    @id
+  userId        String    @map("user_id") @db.Uuid
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  ipAddress     String?   @map("ip_address") @db.Inet
+  userAgent     String?   @map("user_agent")
+  mfaVerifiedAt DateTime? @map("mfa_verified_at") @db.Timestamptz
+  lastSeenAt    DateTime  @default(now()) @map("last_seen_at") @db.Timestamptz
+  expiresAt     DateTime  @map("expires_at") @db.Timestamptz
+  revokedAt     DateTime? @map("revoked_at") @db.Timestamptz
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz
 
   @@index([userId])
   @@map("user_sessions")
+}
+
+/// 5.4 auth_tokens — verifikasi email & reset password (OTP disimpan sebagai hash).
+model AuthToken {
+  id        String        @id @default(uuid(7)) @db.Uuid
+  userId    String        @map("user_id") @db.Uuid
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      AuthTokenType
+  tokenHash String        @unique @map("token_hash")
+  attempts  Int           @default(0)
+  expiresAt DateTime      @map("expires_at") @db.Timestamptz
+  usedAt    DateTime?     @map("used_at") @db.Timestamptz
+  createdAt DateTime      @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([userId, type])
+  @@map("auth_tokens")
+}
+
+// --------------------------------------------------- M-03 PROFIL ------------
+
+/// 5.2 participant_profiles — data peserta (FC-02). Staf tidak punya baris di sini.
+model ParticipantProfile {
+  userId               String          @id @map("user_id") @db.Uuid
+  user                 User            @relation(fields: [userId], references: [id], onDelete: Restrict)
+  fullName             String          @map("full_name")
+  address              String
+  whatsappNumber       String          @map("whatsapp_number")
+  schoolName           String          @map("school_name")
+  educationLevelId     String?         @map("education_level_id") @db.Uuid
+  educationLevel       EducationLevel? @relation(fields: [educationLevelId], references: [id], onDelete: SetNull)
+  grade                String?
+  birthDate            DateTime?       @map("birth_date") @db.Date
+  guardianName         String?         @map("guardian_name")
+  guardianConsentAt    DateTime?       @map("guardian_consent_at") @db.Timestamptz
+  privacyConsentAt     DateTime        @map("privacy_consent_at") @db.Timestamptz
+  privacyPolicyVersion String          @map("privacy_policy_version")
+  createdAt            DateTime        @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt            DateTime        @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@map("participant_profiles")
+}
+
+// ------------------------------------------------- M-04 MASTER DATA ---------
+
+/// 5.5 education_levels — jenjang (SD, SMP, SMA, PT).
+model EducationLevel {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  code      String   @unique
+  name      String
+  sortOrder Int      @default(0) @map("sort_order")
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  subjects      Subject[]
+  profiles      ParticipantProfile[]
+  registrations Registration[]
+  announcements Announcement[]
+
+  @@map("education_levels")
+}
+
+/// 5.6 subjects — mata pelajaran per jenjang (satu baris per pasangan jenjang–mapel).
+model Subject {
+  id               String         @id @default(uuid(7)) @db.Uuid
+  educationLevelId String         @map("education_level_id") @db.Uuid
+  educationLevel   EducationLevel @relation(fields: [educationLevelId], references: [id], onDelete: Restrict)
+  code             String
+  name             String
+  description      String?
+  sortOrder        Int            @default(0) @map("sort_order")
+  isActive         Boolean        @default(true) @map("is_active")
+  createdAt        DateTime       @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt        DateTime       @updatedAt @map("updated_at") @db.Timestamptz
+
+  competitionSubjects CompetitionSubject[]
+  questions           Question[]
+
+  @@unique([educationLevelId, code])
+  @@map("subjects")
+}
+
+// ------------------------------------------------------ M-05 EVENT ----------
+
+/// 5.7 competitions — event olimpiade.
+model Competition {
+  id                      String               @id @default(uuid(7)) @db.Uuid
+  slug                    String               @unique
+  name                    String
+  description             String?
+  status                  CompetitionStatus    @default(DRAFT)
+  registrationOpenAt      DateTime?            @map("registration_open_at") @db.Timestamptz
+  registrationCloseAt     DateTime?            @map("registration_close_at") @db.Timestamptz
+  eventStartAt            DateTime?            @map("event_start_at") @db.Timestamptz
+  eventEndAt              DateTime?            @map("event_end_at") @db.Timestamptz
+  resultAnnounceAt        DateTime?            @map("result_announce_at") @db.Timestamptz
+  /// Harga dasar VIP, sudah termasuk `vipIncludedSubjects` mapel.
+  vipPrice                BigInt               @default(30000) @map("vip_price")
+  /// Jumlah mapel yang sudah termasuk harga dasar VIP.
+  vipIncludedSubjects     Int                  @default(5) @map("vip_included_subjects")
+  /// Biaya tiap mapel tambahan di atas `vipIncludedSubjects`.
+  vipExtraSubjectPrice    BigInt               @default(10000) @map("vip_extra_subject_price")
+  maxSubjectsFree         Int                  @default(5) @map("max_subjects_free")
+  maxSubjectsVip          Int                  @default(10) @map("max_subjects_vip")
+  freeRegistrationMode    FreeRegistrationMode @default(REVIEW) @map("free_registration_mode")
+  freeRegistrationEnabled Boolean              @default(true) @map("free_registration_enabled")
+  vipRegistrationEnabled  Boolean              @default(true) @map("vip_registration_enabled")
+  guidebookFileKey        String?              @map("guidebook_file_key")
+  termsText               String?              @map("terms_text")
+  paymentExpiryMinutes    Int                  @default(60) @map("payment_expiry_minutes")
+  createdById             String?              @map("created_by") @db.Uuid
+  createdBy               User?                @relation("CompetitionCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  updatedById             String?              @map("updated_by") @db.Uuid
+  updatedBy               User?                @relation("CompetitionUpdatedBy", fields: [updatedById], references: [id], onDelete: Restrict)
+  createdAt               DateTime             @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt               DateTime             @updatedAt @map("updated_at") @db.Timestamptz
+
+  subjects             CompetitionSubject[]
+  freeRequirements     FreeRequirement[]
+  scoringRules         ScoringRule[]
+  registrations        Registration[]
+  certificateTemplates CertificateTemplate[]
+  certificates         Certificate[]
+  announcements        Announcement[]
+
+  @@index([status])
+  @@map("competitions")
+}
+
+/// 5.8 competition_subjects — jadwal, durasi, dan jumlah soal per event-mapel.
+model CompetitionSubject {
+  id              String                   @id @default(uuid(7)) @db.Uuid
+  competitionId   String                   @map("competition_id") @db.Uuid
+  competition     Competition              @relation(fields: [competitionId], references: [id], onDelete: Restrict)
+  subjectId       String                   @map("subject_id") @db.Uuid
+  subject         Subject                  @relation(fields: [subjectId], references: [id], onDelete: Restrict)
+  windowStartAt   DateTime                 @map("window_start_at") @db.Timestamptz
+  startCloseAt    DateTime                 @map("start_close_at") @db.Timestamptz
+  windowEndAt     DateTime                 @map("window_end_at") @db.Timestamptz
+  durationMinutes Int                      @default(120) @map("duration_minutes")
+  questionCount   Int                      @default(30) @map("question_count")
+  packageStatus   PackageStatus            @default(DRAFT) @map("package_status")
+  status          CompetitionSubjectStatus @default(SCHEDULED)
+  lockedAt        DateTime?                @map("locked_at") @db.Timestamptz
+  createdAt       DateTime                 @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime                 @updatedAt @map("updated_at") @db.Timestamptz
+
+  registrationSubjects RegistrationSubject[]
+  packageQuestions     CompetitionSubjectQuestion[]
+  examSessions         ExamSession[]
+  rankingRuns          RankingRun[]
+  certificates         Certificate[]
+
+  @@unique([competitionId, subjectId])
+  @@map("competition_subjects")
+}
+
+// ------------------------------------------------ M-06 PENDAFTARAN ----------
+
+/// 5.9 free_requirements — syarat jalur Gratis per event (isi syarat: DEC-09).
+model FreeRequirement {
+  id            String               @id @default(uuid(7)) @db.Uuid
+  competitionId String               @map("competition_id") @db.Uuid
+  competition   Competition          @relation(fields: [competitionId], references: [id], onDelete: Restrict)
+  title         String
+  description   String?
+  inputType     RequirementInputType @map("input_type")
+  /// FILE_UPLOAD: jumlah minimal bukti (mis. share ke 5 grup = 5 tangkapan layar).
+  minFiles      Int                  @default(1) @map("min_files")
+  isRequired    Boolean              @default(true) @map("is_required")
+  sortOrder     Int                  @default(0) @map("sort_order")
+  isActive      Boolean              @default(true) @map("is_active")
+  createdAt     DateTime             @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime             @updatedAt @map("updated_at") @db.Timestamptz
+
+  submissions RegistrationRequirementSubmission[]
+
+  @@map("free_requirements")
+}
+
+/// 5.10 registrations — satu pendaftaran per peserta per event.
+model Registration {
+  id                 String             @id @default(uuid(7)) @db.Uuid
+  userId             String             @map("user_id") @db.Uuid
+  user               User               @relation("RegistrationOwner", fields: [userId], references: [id], onDelete: Restrict)
+  competitionId      String             @map("competition_id") @db.Uuid
+  competition        Competition        @relation(fields: [competitionId], references: [id], onDelete: Restrict)
+  educationLevelId   String             @map("education_level_id") @db.Uuid
+  educationLevel     EducationLevel     @relation(fields: [educationLevelId], references: [id], onDelete: Restrict)
+  registrationType   RegistrationType   @map("registration_type")
+  status             RegistrationStatus @default(DRAFT)
+  schoolNameSnapshot String             @map("school_name_snapshot")
+  fullNameSnapshot   String             @map("full_name_snapshot")
+  priceAmount        BigInt             @default(0) @map("price_amount")
+  submittedAt        DateTime?          @map("submitted_at") @db.Timestamptz
+  activatedAt        DateTime?          @map("activated_at") @db.Timestamptz
+  subjectsLockedAt   DateTime?          @map("subjects_locked_at") @db.Timestamptz
+  reviewedById       String?            @map("reviewed_by") @db.Uuid
+  reviewedBy         User?              @relation("RegistrationReviewedBy", fields: [reviewedById], references: [id], onDelete: Restrict)
+  reviewNote         String?            @map("review_note")
+  createdAt          DateTime           @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt          DateTime           @updatedAt @map("updated_at") @db.Timestamptz
+
+  subjects    RegistrationSubject[]
+  submissions RegistrationRequirementSubmission[]
+  payments    Payment[]
+
+  @@unique([userId, competitionId])
+  @@index([competitionId, status, registrationType])
+  @@map("registrations")
+}
+
+/// 5.11 registration_subjects — mapel yang dipilih (maks. 5, WV-10).
+model RegistrationSubject {
+  id                   String             @id @default(uuid(7)) @db.Uuid
+  registrationId       String             @map("registration_id") @db.Uuid
+  registration         Registration       @relation(fields: [registrationId], references: [id], onDelete: Restrict)
+  competitionSubjectId String             @map("competition_subject_id") @db.Uuid
+  competitionSubject   CompetitionSubject @relation(fields: [competitionSubjectId], references: [id], onDelete: Restrict)
+  /// Terisi bila mapel ini ditambahkan belakangan lewat tagihan tambah mapel.
+  addedByPaymentId     String?            @map("added_by_payment_id") @db.Uuid
+  addedByPayment       Payment?           @relation(fields: [addedByPaymentId], references: [id], onDelete: Restrict)
+  createdAt            DateTime           @default(now()) @map("created_at") @db.Timestamptz
+
+  examSession ExamSession?
+
+  @@unique([registrationId, competitionSubjectId])
+  @@index([registrationId])
+  @@map("registration_subjects")
+}
+
+/// 5.12 registration_requirement_submissions — bukti syarat Gratis.
+model RegistrationRequirementSubmission {
+  id                String           @id @default(uuid(7)) @db.Uuid
+  registrationId    String           @map("registration_id") @db.Uuid
+  registration      Registration     @relation(fields: [registrationId], references: [id], onDelete: Restrict)
+  freeRequirementId String           @map("free_requirement_id") @db.Uuid
+  freeRequirement   FreeRequirement  @relation(fields: [freeRequirementId], references: [id], onDelete: Restrict)
+  valueText         String?          @map("value_text")
+  fileKey           String?          @map("file_key")
+  /// Semua bukti yang diunggah (fileKey = bukti pertama, dipertahankan untuk kompatibilitas).
+  fileKeys          String[]         @default([]) @map("file_keys")
+  status            SubmissionStatus @default(SUBMITTED)
+  reviewedById      String?          @map("reviewed_by") @db.Uuid
+  reviewedBy        User?            @relation("SubmissionReviewedBy", fields: [reviewedById], references: [id], onDelete: Restrict)
+  reviewedAt        DateTime?        @map("reviewed_at") @db.Timestamptz
+  reviewNote        String?          @map("review_note")
+  createdAt         DateTime         @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt         DateTime         @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@unique([registrationId, freeRequirementId])
+  @@map("registration_requirement_submissions")
+}
+
+// ------------------------------------------------- M-07 PEMBAYARAN ----------
+
+/// 5.13 payments — tagihan VIP. Status PAID hanya dari webhook/inquiry terverifikasi atau verifikasi manual ber-audit.
+model Payment {
+  id                    String                     @id @default(uuid(7)) @db.Uuid
+  registrationId        String                     @map("registration_id") @db.Uuid
+  registration          Registration               @relation(fields: [registrationId], references: [id], onDelete: Restrict)
+  purpose               PaymentPurpose             @default(REGISTRATION)
+  /// Untuk SUBJECT_ADDON: competition_subject_id yang dibeli.
+  addonSubjectIds       String[]                   @default([]) @map("addon_subject_ids") @db.Uuid
+  reference             String                     @unique
+  invoiceNumber         String                     @unique @map("invoice_number")
+  provider              String
+  providerTransactionId String?                    @map("provider_transaction_id")
+  amount                BigInt
+  feeAmount             BigInt?                    @map("fee_amount")
+  status                PaymentStatus              @default(PENDING)
+  qrPayload             String?                    @map("qr_payload")
+  expiresAt             DateTime                   @map("expires_at") @db.Timestamptz
+  paidAt                DateTime?                  @map("paid_at") @db.Timestamptz
+  verificationMethod    PaymentVerificationMethod? @map("verification_method")
+  verifiedById          String?                    @map("verified_by") @db.Uuid
+  verifiedBy            User?                      @relation("PaymentVerifiedBy", fields: [verifiedById], references: [id], onDelete: Restrict)
+  manualProofFileKey    String?                    @map("manual_proof_file_key")
+  failureReason         String?                    @map("failure_reason")
+  idempotencyKey        String                     @unique @map("idempotency_key")
+  createdAt             DateTime                   @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt             DateTime                   @updatedAt @map("updated_at") @db.Timestamptz
+
+  webhooks      PaymentWebhook[]
+  addedSubjects RegistrationSubject[]
+
+  @@index([registrationId])
+  @@index([createdAt])
+  @@map("payments")
+}
+
+/// 5.14 payment_webhooks — log mentah notifikasi provider + hasil verifikasi signature.
+model PaymentWebhook {
+  id               BigInt                  @id @default(autoincrement())
+  provider         String
+  providerEventId  String?                 @map("provider_event_id")
+  paymentId        String?                 @map("payment_id") @db.Uuid
+  payment          Payment?                @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  headers          Json
+  payload          Json
+  signatureValid   Boolean                 @map("signature_valid")
+  processingStatus WebhookProcessingStatus @default(RECEIVED) @map("processing_status")
+  errorMessage     String?                 @map("error_message")
+  receivedAt       DateTime                @default(now()) @map("received_at") @db.Timestamptz
+  processedAt      DateTime?               @map("processed_at") @db.Timestamptz
+
+  @@index([paymentId])
+  @@map("payment_webhooks")
+}
+
+// ----------------------------------------------------- M-08 SOAL ------------
+
+/// 5.15 questions — bank soal per mapel-jenjang.
+model Question {
+  id               String         @id @default(uuid(7)) @db.Uuid
+  subjectId        String         @map("subject_id") @db.Uuid
+  subject          Subject        @relation(fields: [subjectId], references: [id], onDelete: Restrict)
+  difficulty       Difficulty
+  questionType     QuestionType   @default(SINGLE_CHOICE) @map("question_type")
+  content          String
+  mediaFileKeys    Json?          @map("media_file_keys")
+  explanation      String?
+  status           QuestionStatus @default(DRAFT)
+  version          Int            @default(1)
+  parentQuestionId String?        @map("parent_question_id") @db.Uuid
+  parentQuestion   Question?      @relation("QuestionVersions", fields: [parentQuestionId], references: [id], onDelete: Restrict)
+  childVersions    Question[]     @relation("QuestionVersions")
+  isAnnulled       Boolean        @default(false) @map("is_annulled")
+  annulledReason   String?        @map("annulled_reason")
+  createdById      String?        @map("created_by") @db.Uuid
+  createdBy        User?          @relation("QuestionCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  updatedById      String?        @map("updated_by") @db.Uuid
+  updatedBy        User?          @relation("QuestionUpdatedBy", fields: [updatedById], references: [id], onDelete: Restrict)
+  createdAt        DateTime       @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt        DateTime       @updatedAt @map("updated_at") @db.Timestamptz
+
+  options        QuestionOption[]
+  packageEntries CompetitionSubjectQuestion[]
+  answers        ExamAnswer[]
+
+  @@index([subjectId, difficulty, status])
+  @@map("questions")
+}
+
+/// 5.16 question_options — opsi pilihan ganda. is_correct RAHASIA, tidak pernah dikirim ke peserta.
+model QuestionOption {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  questionId   String   @map("question_id") @db.Uuid
+  question     Question @relation(fields: [questionId], references: [id], onDelete: Restrict)
+  label        String
+  content      String
+  mediaFileKey String?  @map("media_file_key")
+  isCorrect    Boolean  @default(false) @map("is_correct")
+  sortOrder    Int      @default(0) @map("sort_order")
+
+  answers ExamAnswer[]
+
+  @@unique([questionId, label])
+  @@map("question_options")
+}
+
+/// 5.17 competition_subject_questions — paket soal bernomor tetap 1..question_count.
+model CompetitionSubjectQuestion {
+  id                   String             @id @default(uuid(7)) @db.Uuid
+  competitionSubjectId String             @map("competition_subject_id") @db.Uuid
+  competitionSubject   CompetitionSubject @relation(fields: [competitionSubjectId], references: [id], onDelete: Restrict)
+  questionNumber       Int                @map("question_number")
+  questionId           String             @map("question_id") @db.Uuid
+  question             Question           @relation(fields: [questionId], references: [id], onDelete: Restrict)
+  difficultySnapshot   Difficulty         @map("difficulty_snapshot")
+  pointsSnapshot       Int                @map("points_snapshot")
+  createdAt            DateTime           @default(now()) @map("created_at") @db.Timestamptz
+
+  @@unique([competitionSubjectId, questionNumber], map: "uq_csq_number")
+  @@unique([competitionSubjectId, questionId], map: "uq_csq_question")
+  @@map("competition_subject_questions")
+}
+
+// ---------------------------------------------------- M-10 SKOR -------------
+
+/// 5.18 scoring_rules — bobot nilai per tingkat kesulitan (WV-18).
+model ScoringRule {
+  id            String      @id @default(uuid(7)) @db.Uuid
+  competitionId String      @map("competition_id") @db.Uuid
+  competition   Competition @relation(fields: [competitionId], references: [id], onDelete: Restrict)
+  difficulty    Difficulty
+  numberFrom    Int         @map("number_from")
+  numberTo      Int         @map("number_to")
+  questionCount Int         @map("question_count")
+  points        Int
+  wrongPoints   Int         @default(0) @map("wrong_points")
+  lockedAt      DateTime?   @map("locked_at") @db.Timestamptz
+  createdAt     DateTime    @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime    @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@unique([competitionId, difficulty])
+  @@map("scoring_rules")
+}
+
+// ---------------------------------------------------- M-09 UJIAN ------------
+
+/// 5.19 exam_sessions — satu sesi per mapel per peserta.
+model ExamSession {
+  id                    String              @id @default(uuid(7)) @db.Uuid
+  registrationSubjectId String              @unique @map("registration_subject_id") @db.Uuid
+  registrationSubject   RegistrationSubject @relation(fields: [registrationSubjectId], references: [id], onDelete: Restrict)
+  competitionSubjectId  String              @map("competition_subject_id") @db.Uuid
+  competitionSubject    CompetitionSubject  @relation(fields: [competitionSubjectId], references: [id], onDelete: Restrict)
+  userId                String              @map("user_id") @db.Uuid
+  user                  User                @relation(fields: [userId], references: [id], onDelete: Restrict)
+  status                ExamSessionStatus   @default(IN_PROGRESS)
+  startedAt             DateTime            @default(now()) @map("started_at") @db.Timestamptz
+  deadlineAt            DateTime            @map("deadline_at") @db.Timestamptz
+  extendedMinutes       Int                 @default(0) @map("extended_minutes")
+  submittedAt           DateTime?           @map("submitted_at") @db.Timestamptz
+  submitType            SubmitType?         @map("submit_type")
+  activeClientId        String?             @map("active_client_id")
+  lastHeartbeatAt       DateTime?           @map("last_heartbeat_at") @db.Timestamptz
+  violationCount        Int                 @default(0) @map("violation_count")
+  clientMeta            Json?               @map("client_meta")
+  rowVersion            Int                 @default(1) @map("row_version")
+  createdAt             DateTime            @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt             DateTime            @updatedAt @map("updated_at") @db.Timestamptz
+
+  answers  ExamAnswer[]
+  events   ExamEvent[]
+  results  ExamResult[]
+  rankings RankingResult[]
+
+  @@index([userId, status])
+  @@index([competitionSubjectId, status])
+  @@map("exam_sessions")
+}
+
+/// 5.20 exam_answers — satu baris per nomor soal, di-UPSERT (jalur tulis terpanas).
+model ExamAnswer {
+  id               BigInt          @id @default(autoincrement())
+  examSessionId    String          @map("exam_session_id") @db.Uuid
+  examSession      ExamSession     @relation(fields: [examSessionId], references: [id], onDelete: Restrict)
+  questionNumber   Int             @map("question_number")
+  questionId       String          @map("question_id") @db.Uuid
+  question         Question        @relation(fields: [questionId], references: [id], onDelete: Restrict)
+  selectedOptionId String?         @map("selected_option_id") @db.Uuid
+  selectedOption   QuestionOption? @relation(fields: [selectedOptionId], references: [id], onDelete: Restrict)
+  clientSeq        BigInt          @map("client_seq")
+  answeredAt       DateTime        @default(now()) @map("answered_at") @db.Timestamptz
+  isFlagged        Boolean         @default(false) @map("is_flagged")
+  updatedCount     Int             @default(0) @map("updated_count")
+
+  @@unique([examSessionId, questionNumber])
+  @@map("exam_answers")
+}
+
+/// 5.21 exam_events — log aktivitas ujian (pindah tab, offline, dll).
+model ExamEvent {
+  id               BigInt        @id @default(autoincrement())
+  examSessionId    String        @map("exam_session_id") @db.Uuid
+  examSession      ExamSession   @relation(fields: [examSessionId], references: [id], onDelete: Restrict)
+  eventType        ExamEventType @map("event_type")
+  clientOccurredAt DateTime?     @map("client_occurred_at") @db.Timestamptz
+  serverReceivedAt DateTime      @default(now()) @map("server_received_at") @db.Timestamptz
+  payload          Json?
+
+  @@index([examSessionId, serverReceivedAt])
+  @@map("exam_events")
+}
+
+/// 5.22 exam_results — hasil penilaian; versi naik saat rescore.
+model ExamResult {
+  id             String      @id @default(uuid(7)) @db.Uuid
+  examSessionId  String      @map("exam_session_id") @db.Uuid
+  examSession    ExamSession @relation(fields: [examSessionId], references: [id], onDelete: Restrict)
+  scoringVersion Int         @default(1) @map("scoring_version")
+  isCurrent      Boolean     @default(true) @map("is_current")
+  totalPoints    Int         @map("total_points")
+  maxPoints      Int         @map("max_points")
+  correctCount   Int         @map("correct_count")
+  wrongCount     Int         @map("wrong_count")
+  blankCount     Int         @map("blank_count")
+  breakdown      Json
+  durationMs     BigInt      @map("duration_ms")
+  scoredAt       DateTime    @default(now()) @map("scored_at") @db.Timestamptz
+  scoredByJob    String?     @map("scored_by_job")
+
+  rankings RankingResult[]
+
+  @@unique([examSessionId, scoringVersion])
+  @@map("exam_results")
+}
+
+// --------------------------------------------------- M-11 RANKING -----------
+
+/// 5.23 ranking_runs — snapshot perhitungan ranking (auditabel).
+model RankingRun {
+  id                   String             @id @default(uuid(7)) @db.Uuid
+  competitionSubjectId String             @map("competition_subject_id") @db.Uuid
+  competitionSubject   CompetitionSubject @relation(fields: [competitionSubjectId], references: [id], onDelete: Restrict)
+  scope                RankingScope       @default(PER_SUBJECT)
+  version              Int
+  status               RankingRunStatus   @default(DRAFT)
+  parameters           Json
+  participantCount     Int                @map("participant_count")
+  computedAt           DateTime           @default(now()) @map("computed_at") @db.Timestamptz
+  computedById         String             @map("computed_by") @db.Uuid
+  computedBy           User               @relation("RankingComputedBy", fields: [computedById], references: [id], onDelete: Restrict)
+  publishedAt          DateTime?          @map("published_at") @db.Timestamptz
+  publishedById        String?            @map("published_by") @db.Uuid
+  publishedBy          User?              @relation("RankingPublishedBy", fields: [publishedById], references: [id], onDelete: Restrict)
+  checksum             String
+
+  results RankingResult[]
+
+  @@unique([competitionSubjectId, version])
+  @@index([competitionSubjectId, status])
+  @@map("ranking_runs")
+}
+
+/// 5.24 ranking_results — baris peringkat per peserta dalam satu run.
+model RankingResult {
+  id            BigInt      @id @default(autoincrement())
+  rankingRunId  String      @map("ranking_run_id") @db.Uuid
+  rankingRun    RankingRun  @relation(fields: [rankingRunId], references: [id], onDelete: Restrict)
+  examSessionId String      @map("exam_session_id") @db.Uuid
+  examSession   ExamSession @relation(fields: [examSessionId], references: [id], onDelete: Restrict)
+  userId        String      @map("user_id") @db.Uuid
+  user          User        @relation(fields: [userId], references: [id], onDelete: Restrict)
+  examResultId  String      @map("exam_result_id") @db.Uuid
+  examResult    ExamResult  @relation(fields: [examResultId], references: [id], onDelete: Restrict)
+  rank          Int
+  totalPoints   Int         @map("total_points")
+  durationMs    BigInt      @map("duration_ms")
+  isTied        Boolean     @default(false) @map("is_tied")
+  awardCategory String?     @map("award_category")
+
+  certificates Certificate[]
+
+  @@unique([rankingRunId, examSessionId])
+  @@index([rankingRunId, rank])
+  @@index([userId])
+  @@map("ranking_results")
+}
+
+// ------------------------------------------------- M-12 SERTIFIKAT ----------
+
+/// 5.25 certificate_templates — desain sertifikat per event.
+model CertificateTemplate {
+  id                String          @id @default(uuid(7)) @db.Uuid
+  competitionId     String          @map("competition_id") @db.Uuid
+  competition       Competition     @relation(fields: [competitionId], references: [id], onDelete: Restrict)
+  type              CertificateType
+  name              String
+  backgroundFileKey String          @map("background_file_key")
+  layout            Json
+  isActive          Boolean         @default(true) @map("is_active")
+  createdAt         DateTime        @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt         DateTime        @updatedAt @map("updated_at") @db.Timestamptz
+
+  certificates Certificate[]
+
+  @@map("certificate_templates")
+}
+
+/// 5.26 certificates — sertifikat terbit dengan kode verifikasi QR.
+model Certificate {
+  id                    String              @id @default(uuid(7)) @db.Uuid
+  certificateNumber     String              @unique @map("certificate_number")
+  verificationCode      String              @unique @map("verification_code")
+  userId                String              @map("user_id") @db.Uuid
+  user                  User                @relation(fields: [userId], references: [id], onDelete: Restrict)
+  competitionId         String              @map("competition_id") @db.Uuid
+  competition           Competition         @relation(fields: [competitionId], references: [id], onDelete: Restrict)
+  competitionSubjectId  String?             @map("competition_subject_id") @db.Uuid
+  competitionSubject    CompetitionSubject? @relation(fields: [competitionSubjectId], references: [id], onDelete: Restrict)
+  certificateTemplateId String              @map("certificate_template_id") @db.Uuid
+  certificateTemplate   CertificateTemplate @relation(fields: [certificateTemplateId], references: [id], onDelete: Restrict)
+  type                  CertificateType
+  rankingResultId       BigInt?             @map("ranking_result_id")
+  rankingResult         RankingResult?      @relation(fields: [rankingResultId], references: [id], onDelete: Restrict)
+  recipientName         String              @map("recipient_name")
+  schoolName            String              @map("school_name")
+  fileKey               String?             @map("file_key")
+  status                CertificateStatus   @default(PENDING)
+  issuedAt              DateTime?           @map("issued_at") @db.Timestamptz
+  revokedAt             DateTime?           @map("revoked_at") @db.Timestamptz
+  revokedReason         String?             @map("revoked_reason")
+  downloadCount         Int                 @default(0) @map("download_count")
+  createdAt             DateTime            @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt             DateTime            @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@index([userId])
+  @@map("certificates")
+}
+
+// ------------------------------------------ M-13 PENGUMUMAN & NOTIFIKASI ----
+
+/// 5.27 announcements — pengumuman umum / per event / per jenjang.
+model Announcement {
+  id               String               @id @default(uuid(7)) @db.Uuid
+  competitionId    String?              @map("competition_id") @db.Uuid
+  competition      Competition?         @relation(fields: [competitionId], references: [id], onDelete: Restrict)
+  educationLevelId String?              @map("education_level_id") @db.Uuid
+  educationLevel   EducationLevel?      @relation(fields: [educationLevelId], references: [id], onDelete: Restrict)
+  slug             String               @unique
+  title            String
+  body             String
+  audience         AnnouncementAudience @default(PUBLIC)
+  status           AnnouncementStatus   @default(DRAFT)
+  publishedAt      DateTime?            @map("published_at") @db.Timestamptz
+  pinned           Boolean              @default(false)
+  createdById      String               @map("created_by") @db.Uuid
+  createdBy        User                 @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  deletedAt        DateTime?            @map("deleted_at") @db.Timestamptz
+  createdAt        DateTime             @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt        DateTime             @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@index([status, publishedAt(sort: Desc)])
+  @@map("announcements")
+}
+
+/// 5.28 notifications — notifikasi in-app + log pengiriman email.
+model Notification {
+  id                String                     @id @default(uuid(7)) @db.Uuid
+  userId            String                     @map("user_id") @db.Uuid
+  user              User                       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  channel           NotificationChannel
+  templateCode      String                     @map("template_code")
+  title             String
+  body              String
+  linkUrl           String?                    @map("link_url")
+  deliveryStatus    NotificationDeliveryStatus @default(PENDING) @map("delivery_status")
+  providerMessageId String?                    @map("provider_message_id")
+  sentAt            DateTime?                  @map("sent_at") @db.Timestamptz
+  readAt            DateTime?                  @map("read_at") @db.Timestamptz
+  createdAt         DateTime                   @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@map("notifications")
+}
+
+// ------------------------------------------------ M-14 MERCHANDISE ----------
+
+/// 5.29 merchandise_products — katalog; checkout di Orderonline.id.
+model MerchandiseProduct {
+  id               String            @id @default(uuid(7)) @db.Uuid
+  name             String
+  slug             String            @unique
+  description      String?
+  displayPrice     BigInt            @map("display_price")
+  imageFileKeys    Json              @default("[]") @map("image_file_keys")
+  checkoutUrl      String            @map("checkout_url")
+  isFeaturedUpsell Boolean           @default(false) @map("is_featured_upsell")
+  status           MerchandiseStatus @default(DRAFT)
+  clickCount       BigInt            @default(0) @map("click_count")
+  sortOrder        Int               @default(0) @map("sort_order")
+  createdById      String?           @map("created_by") @db.Uuid
+  createdBy        User?             @relation("MerchCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  updatedById      String?           @map("updated_by") @db.Uuid
+  updatedBy        User?             @relation("MerchUpdatedBy", fields: [updatedById], references: [id], onDelete: Restrict)
+  deletedAt        DateTime?         @map("deleted_at") @db.Timestamptz
+  createdAt        DateTime          @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt        DateTime          @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@map("merchandise_products")
+}
+
+// ---------------------------------------------------- M-15 LOYALTY ----------
+
+/// 5.30 loyalty_transactions — ledger poin; saldo = SUM(delta). Koreksi = transaksi pembalik.
+model LoyaltyTransaction {
+  id                    BigInt               @id @default(autoincrement())
+  userId                String               @map("user_id") @db.Uuid
+  user                  User                 @relation("LoyaltyOwner", fields: [userId], references: [id], onDelete: Restrict)
+  delta                 Int
+  sourceType            String               @map("source_type")
+  sourceRef             String?              @map("source_ref")
+  reason                String
+  reversesTransactionId BigInt?              @map("reverses_transaction_id")
+  reversesTransaction   LoyaltyTransaction?  @relation("LoyaltyReversal", fields: [reversesTransactionId], references: [id], onDelete: Restrict)
+  reversals             LoyaltyTransaction[] @relation("LoyaltyReversal")
+  idempotencyKey        String               @unique @map("idempotency_key")
+  createdById           String?              @map("created_by") @db.Uuid
+  createdBy             User?                @relation("LoyaltyCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt             DateTime             @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([userId, createdAt])
+  @@map("loyalty_transactions")
+}
+
+// ------------------------------------------------ M-16 AUDIT & SETTING ------
+
+/// 5.31 audit_logs — insert-only; dibaca SUPER_ADMIN.
+model AuditLog {
+  id          BigInt   @id @default(autoincrement())
+  actorUserId String?  @map("actor_user_id") @db.Uuid
+  actor       User?    @relation(fields: [actorUserId], references: [id], onDelete: Restrict)
+  actorRole   String?  @map("actor_role")
+  action      String
+  entityType  String   @map("entity_type")
+  entityId    String   @map("entity_id")
+  beforeData  Json?    @map("before_data")
+  afterData   Json?    @map("after_data")
+  reason      String?
+  ipAddress   String?  @map("ip_address") @db.Inet
+  userAgent   String?  @map("user_agent")
+  requestId   String?  @map("request_id")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([entityType, entityId, createdAt])
+  @@index([actorUserId, createdAt])
+  @@map("audit_logs")
+}
+
+/// 5.32 settings — konfigurasi key-value (nilai PROVISIONAL disimpan di sini, bukan di kode).
+model Setting {
+  key         String   @id
+  value       Json
+  description String?
+  updatedById String?  @map("updated_by") @db.Uuid
+  updatedBy   User?    @relation(fields: [updatedById], references: [id], onDelete: Restrict)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@map("settings")
 }

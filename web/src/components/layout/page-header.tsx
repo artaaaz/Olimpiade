@@ -49,7 +49,7 @@ export function PageHeader({
             type="button"
             aria-label="Kembali"
             onClick={() => router.back()}
-            className="flex size-11 flex-none items-center justify-center rounded-full border border-black/[0.06] bg-surface text-ink transition hover:bg-white hover:shadow-sm active:scale-95"
+            className="flex size-11 flex-none items-center justify-center rounded-full border border-black/[0.06] bg-surface text-ink transition hover:bg-canvas hover:shadow-sm dark:border-white/10 active:scale-95"
           >
             <Icon name="chevronLeft" size={20} />
           </button>

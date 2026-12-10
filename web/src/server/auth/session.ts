@@ -5,6 +5,7 @@ import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { db } from "@/server/db";
 import type { SessionUser } from "@/components/layout/session-user";
+import { AppError } from "@/server/lib/errors";
 
 export const SESSION_COOKIE = "ac_session";
 // Durasi sesi (PROVISIONAL): "Ingat saya" 30 hari, selain itu 12 jam & cookie hilang saat browser ditutup.
@@ -59,7 +60,7 @@ function initials(name: string) {
  * Data Access Layer: membaca sesi dari cookie lalu memvalidasinya di database.
  * Di-cache per request supaya layout & halaman tidak query dua kali.
  */
-export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
+const getSessionUserRecord = cache(async () => {
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
   if (!token) return null;
 
@@ -75,8 +76,12 @@ export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
   ) {
     return null;
   }
+  return session.user;
+});
 
-  const { user } = session;
+export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
+  const user = await getSessionUserRecord();
+  if (!user) return null;
   return {
     name: user.name,
     email: user.email,
@@ -84,6 +89,34 @@ export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
     initials: initials(user.name),
   };
 });
+
+/** Identitas pelaku untuk service backend (id tidak dikirim ke browser). */
+export type Actor = { id: string; role: Role; ip?: string; userAgent?: string };
+
+export const getCurrentActor = cache(async (): Promise<Actor | null> => {
+  const user = await getSessionUserRecord();
+  if (!user) return null;
+  const h = await headers();
+  return {
+    id: user.id,
+    role: user.role,
+    ip: h.get("x-forwarded-for")?.split(",")[0]?.trim() || undefined,
+    userAgent: h.get("user-agent")?.slice(0, 255) || undefined,
+  };
+});
+
+/**
+ * Untuk server action & route handler: lempar AppError (bukan redirect)
+ * bila belum login atau perannya tidak diizinkan.
+ */
+export async function requireActor(...roles: Role[]): Promise<Actor> {
+  const actor = await getCurrentActor();
+  if (!actor) throw new AppError("UNAUTHENTICATED", "Silakan masuk terlebih dahulu.");
+  if (roles.length && !roles.includes(actor.role)) {
+    throw new AppError("FORBIDDEN", "Anda tidak memiliki akses untuk tindakan ini.");
+  }
+  return actor;
+}
 
 /** Wajib login; jika tidak, arahkan ke halaman masuk. */
 export async function requireUser() {
@@ -96,7 +129,11 @@ export async function requireUser() {
 
 type Role = NonNullable<Awaited<ReturnType<typeof getCurrentUser>>>["role"];
 
-export const isAdminRole = (role: Role) => role === "SUPER_ADMIN" || role === "ADMIN";
+export const isAdminRole = (role: Role) =>
+  role === "SUPER_ADMIN" || role === "ADMIN" || role === "EXAMINER";
+
+/** Peran staf yang boleh menjalankan operasi panitia. */
+export const STAFF_ROLES: Role[] = ["SUPER_ADMIN", "ADMIN"];
 
 /** Halaman awal tiap peran: admin → Panel Admin, peserta → Beranda. */
 export const homeFor = (role: Role) => (isAdminRole(role) ? "/admin" : "/beranda");

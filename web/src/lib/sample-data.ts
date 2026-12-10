@@ -8,8 +8,8 @@ export const currentEvent = {
   tier: "VIP" as const,
   status: "Aktif",
   paymentLabel: "Lunas · Rp30.000",
-  subjectsChosen: 5,
-  subjectsMax: 5,
+  subjectsChosen: 5, // awal; ditambah mapel tambahan (lib/demo)
+  subjectsMax: 10,
 };
 
 export const nextExam = {
