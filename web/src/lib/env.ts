@@ -11,8 +11,8 @@ const schema = z
     NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
     /** URL publik website, untuk tautan di email & QR sertifikat. */
     APP_URL: z.string().url().default("http://localhost:3000"),
-    /** Adapter pembayaran aktif. MOCK = simulasi lokal (DEC-06 belum diputuskan). */
-    PAYMENT_PROVIDER: z.enum(["MOCK", "MIDTRANS", "XENDIT", "DANA"]).default("MOCK"),
+    /** Adapter pembayaran aktif. Tanpa konfigurasi, operasi pembayaran dinonaktifkan. */
+    PAYMENT_PROVIDER: z.enum(["MOCK", "MIDTRANS", "XENDIT", "DANA"]).optional(),
     /** Rahasia untuk memverifikasi tanda tangan webhook provider. */
     PAYMENT_WEBHOOK_SECRET: z.string().min(16).optional(),
     /** Kunci API provider (server key). */
