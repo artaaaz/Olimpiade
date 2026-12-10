@@ -5,7 +5,9 @@ import { z } from "zod";
 const schema = z
   .object({
     DATABASE_URL: z.string().url(),
-    REDIS_URL: z.string().url(),
+    // Redis belum digunakan oleh modul aplikasi. Jika nanti diaktifkan,
+    // nilai yang diberikan tetap harus berupa URL valid.
+    REDIS_URL: z.string().url().optional(),
     NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
     /** URL publik website, untuk tautan di email & QR sertifikat. */
     APP_URL: z.string().url().default("http://localhost:3000"),
