@@ -1,0 +1,21 @@
+# Layanan pendukung untuk pengembangan lokal (bukan konfigurasi produksi).
+services:
+  # Port host 5440: 5432 dan 5433 sudah dipakai service PostgreSQL lain di laptop ini.
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: aksara
+      POSTGRES_PASSWORD: aksara_dev
+      POSTGRES_DB: aksara_champion
+    ports:
+      - "5440:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+
+volumes:
+  pgdata:
