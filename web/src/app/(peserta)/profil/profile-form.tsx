@@ -1,0 +1,608 @@
+"use client";
+
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { z } from "zod";
+import { Icon } from "@/components/ui/icon";
+import { Badge, Button, Card, Note, cx } from "@/components/ui/primitives";
+import { roleLabel, type SessionUser } from "@/components/layout/session-user";
+import {
+  jenjangOptions,
+  type JenjangId,
+  type ProfileData,
+} from "@/lib/sample/profil";
+
+/* ---------- Validasi (FSD C.3 M-03, sama dengan registrasi FC-02) ---------- */
+
+/** Normalisasi nomor WhatsApp ke format +62. */
+function normalizeWhatsapp(raw: string) {
+  let digits = raw.replace(/\D/g, "");
+  if (digits.startsWith("0")) digits = "62" + digits.slice(1);
+  else if (digits.startsWith("8")) digits = "62" + digits;
+  return digits;
+}
+
+const schema = z.object({
+  fullName: z
+    .string()
+    .trim()
+    .min(2, "Nama minimal 2 karakter.")
+    .max(100, "Nama maksimal 100 karakter.")
+    .regex(
+      /^[\p{L} '.\-]+$/u,
+      "Nama hanya boleh berisi huruf, spasi, tanda petik, titik, atau tanda hubung.",
+    ),
+  address: z
+    .string()
+    .trim()
+    .min(10, "Alamat minimal 10 karakter. Sertakan jalan, kota, dan provinsi.")
+    .max(500, "Alamat maksimal 500 karakter."),
+  whatsapp: z
+    .string()
+    .trim()
+    .min(1, "Nomor WhatsApp wajib diisi.")
+    .refine((v) => /^628\d{7,12}$/.test(normalizeWhatsapp(v)), {
+      message: "Nomor tidak valid. Gunakan format 08xx atau +628xx (10–15 digit).",
+    }),
+  school: z
+    .string()
+    .trim()
+    .min(2, "Nama sekolah/kampus minimal 2 karakter.")
+    .max(150, "Nama sekolah/kampus maksimal 150 karakter."),
+  jenjang: z.enum(["SD", "SMP", "SMA", "PT"], { message: "Pilih jenjang." }),
+  grade: z.string(),
+});
+
+type FieldKey = keyof ProfileData;
+type Errors = Partial<Record<FieldKey, string>>;
+
+function validateField(key: FieldKey, value: string): string | undefined {
+  const r = schema.shape[key].safeParse(value);
+  return r.success ? undefined : r.error.issues[0]?.message;
+}
+
+const fieldLabels: Record<FieldKey, string> = {
+  fullName: "Nama lengkap",
+  address: "Alamat lengkap",
+  whatsapp: "Nomor WhatsApp",
+  school: "Asal sekolah/kampus",
+  jenjang: "Jenjang",
+  grade: "Kelas/semester",
+};
+
+const completenessKeys: FieldKey[] = [
+  "fullName",
+  "address",
+  "whatsapp",
+  "school",
+  "jenjang",
+  "grade",
+];
+
+function initialsOf(name: string) {
+  return (
+    name
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((w) => w[0]!.toUpperCase())
+      .join("") || "?"
+  );
+}
+
+/* ---------- Komponen utama ---------- */
+
+type SaveState = "idle" | "saving" | "saved" | "error";
+
+export function ProfileForm({
+  email,
+  role,
+  memberSince,
+  initial,
+}: {
+  email: string;
+  role: SessionUser["role"];
+  memberSince: string;
+  initial: ProfileData;
+}) {
+  const reduce = useReducedMotion();
+  const [saved, setSaved] = useState<ProfileData>(initial);
+  const [values, setValues] = useState<ProfileData>(initial);
+  const [errors, setErrors] = useState<Errors>({});
+  const [status, setStatus] = useState<SaveState>("idle");
+  const timers = useRef<number[]>([]);
+
+  useEffect(() => {
+    const list = timers.current;
+    return () => list.forEach((t) => window.clearTimeout(t));
+  }, []);
+
+  const jenjang = jenjangOptions.find((j) => j.id === values.jenjang);
+  const dirty = completenessKeys.some((k) => values[k] !== saved[k]);
+
+  const complete = completenessKeys.filter((k) =>
+    k === "grade" ? values.grade !== "" : !validateField(k, values[k]),
+  );
+  const missing = completenessKeys.filter((k) => !complete.includes(k));
+  const pct = Math.round((complete.length / completenessKeys.length) * 100);
+
+  const update = (key: FieldKey, value: string) => {
+    setValues((v) => {
+      const next = { ...v, [key]: value };
+      // Kelas mengikuti jenjang: kosongkan bila tidak lagi valid.
+      if (key === "jenjang") {
+        const opt = jenjangOptions.find((j) => j.id === value);
+        if (!opt?.grades.includes(next.grade)) next.grade = "";
+      }
+      return next;
+    });
+    if (errors[key]) setErrors((e) => ({ ...e, [key]: validateField(key, value) }));
+    if (status !== "idle" && status !== "saving") setStatus("idle");
+  };
+
+  const blur = (key: FieldKey) =>
+    setErrors((e) => ({ ...e, [key]: validateField(key, values[key]) }));
+
+  const onSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const next: Errors = {};
+    for (const k of completenessKeys) next[k] = validateField(k, values[k]);
+    setErrors(next);
+    const firstError = completenessKeys.find((k) => next[k]);
+    if (firstError) {
+      setStatus("error");
+      document.getElementById(`profil-${firstError}`)?.focus();
+      return;
+    }
+    setStatus("saving");
+    // DEMO: simulasi API-PART-02, tidak ada penulisan ke server.
+    timers.current.push(
+      window.setTimeout(() => {
+        const clean: ProfileData = {
+          ...values,
+          fullName: values.fullName.trim().replace(/\s+/g, " "),
+          address: values.address.trim(),
+          school: values.school.trim(),
+          whatsapp: "+" + normalizeWhatsapp(values.whatsapp),
+        };
+        setValues(clean);
+        setSaved(clean);
+        setStatus("saved");
+      }, 900),
+    );
+  };
+
+  const reset = () => {
+    setValues(saved);
+    setErrors({});
+    setStatus("idle");
+  };
+
+  const errorCount = Object.values(errors).filter(Boolean).length;
+
+  return (
+    <div className="grid items-start gap-5 xl:grid-cols-[2fr_1fr]">
+      {/* Ringkasan: di atas pada mobile, di samping pada desktop. */}
+      <aside className="flex flex-col gap-5 xl:sticky xl:top-4 xl:order-2">
+        <Card className="flex flex-col items-center gap-4 text-center">
+          <span className="flex size-20 items-center justify-center rounded-full bg-brand-blue-soft text-2xl font-semibold tracking-tight text-brand-blue-deep">
+            {initialsOf(saved.fullName)}
+          </span>
+          <div className="flex min-w-0 flex-col items-center gap-1.5">
+            <p className="max-w-full truncate text-lg font-semibold tracking-tight">
+              {saved.fullName}
+            </p>
+            <p className="max-w-full truncate text-[13px] text-ink-muted">{email}</p>
+            <Badge tone="lime" className="mt-1">
+              {roleLabel[role]}
+            </Badge>
+          </div>
+          <dl className="grid w-full grid-cols-2 gap-3 border-t border-line-soft pt-4 text-left">
+            <div className="flex flex-col gap-0.5">
+              <dt className="text-[13px] text-ink-muted">Anggota sejak</dt>
+              <dd className="text-sm font-semibold">{memberSince}</dd>
+            </div>
+            <div className="flex flex-col gap-0.5">
+              <dt className="text-[13px] text-ink-muted">Jenjang</dt>
+              <dd className="text-sm font-semibold">
+                {jenjangOptions.find((j) => j.id === saved.jenjang)?.label ?? "—"}
+              </dd>
+            </div>
+          </dl>
+        </Card>
+
+        <Card className="flex flex-col gap-4">
+          <div className="flex items-center gap-4">
+            <CompletenessRing pct={pct} reduce={!!reduce} />
+            <div className="flex min-w-0 flex-col gap-0.5">
+              <h2 className="text-base font-semibold tracking-tight">
+                Kelengkapan profil
+              </h2>
+              <p className="text-[13px] text-ink-muted">
+                {pct === 100
+                  ? "Profil sudah lengkap. Siap mendaftar event."
+                  : `${missing.length} data belum lengkap.`}
+              </p>
+            </div>
+          </div>
+          <ul className="flex flex-col gap-2" aria-label="Daftar kelengkapan profil">
+            {completenessKeys.map((k) => {
+              const ok = complete.includes(k);
+              return (
+                <li key={k}>
+                  <button
+                    type="button"
+                    onClick={() => document.getElementById(`profil-${k}`)?.focus()}
+                    className="flex min-h-11 w-full items-center gap-3 rounded-2xl px-3 text-left text-sm transition hover:bg-canvas"
+                  >
+                    <span
+                      className={cx(
+                        "flex size-6 flex-none items-center justify-center rounded-full",
+                        ok ? "bg-success-soft text-success" : "bg-canvas text-ink-muted",
+                      )}
+                    >
+                      <Icon name={ok ? "check" : "info"} size={14} strokeWidth={2.4} />
+                    </span>
+                    <span className={cx("flex-1", ok ? "text-ink" : "text-ink-muted")}>
+                      {fieldLabels[k]}
+                      {k === "grade" && jenjang ? ` (${jenjang.gradeLabel.toLowerCase()})` : ""}
+                    </span>
+                    <span className="sr-only">{ok ? "lengkap" : "belum lengkap"}</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </Card>
+      </aside>
+
+      <Card as="section" className="flex flex-col gap-6 xl:order-1">
+        <div className="flex flex-col gap-1">
+          <h2 className="text-lg font-semibold tracking-tight">Data diri</h2>
+          <p className="text-sm text-ink-muted">
+            Kolom bertanda <span className="text-danger">*</span> wajib diisi.
+          </p>
+        </div>
+
+        <form noValidate onSubmit={onSubmit} className="flex flex-col gap-5">
+          <Field label="Email" hint="Email adalah identitas login dan tidak dapat diubah dari profil.">
+            {(id, describedBy) => (
+              <div className="relative">
+                <input
+                  id={id}
+                  type="email"
+                  value={email}
+                  readOnly
+                  aria-readonly="true"
+                  aria-describedby={describedBy}
+                  className={cx(inputClass, "cursor-default pr-11 text-ink-muted")}
+                />
+                <Icon
+                  name="lock"
+                  size={18}
+                  className="pointer-events-none absolute top-1/2 right-4 -translate-y-1/2 text-ink-muted"
+                />
+              </div>
+            )}
+          </Field>
+
+          <Field label="Nama lengkap" required error={errors.fullName} fieldId="profil-fullName"
+            hint="Ditulis seperti di sertifikat.">
+            {(id, describedBy) => (
+              <input
+                id={id}
+                type="text"
+                autoComplete="name"
+                value={values.fullName}
+                onChange={(e) => update("fullName", e.target.value)}
+                onBlur={() => blur("fullName")}
+                aria-invalid={!!errors.fullName}
+                aria-describedby={describedBy}
+                aria-required="true"
+                maxLength={100}
+                className={cx(inputClass, errors.fullName && errorRing)}
+              />
+            )}
+          </Field>
+
+          <Field label="Alamat lengkap" required error={errors.address} fieldId="profil-address"
+            hint="Jalan, kelurahan, kecamatan, kota/kabupaten, provinsi, kode pos.">
+            {(id, describedBy) => (
+              <textarea
+                id={id}
+                rows={3}
+                autoComplete="street-address"
+                value={values.address}
+                onChange={(e) => update("address", e.target.value)}
+                onBlur={() => blur("address")}
+                aria-invalid={!!errors.address}
+                aria-describedby={describedBy}
+                aria-required="true"
+                maxLength={500}
+                className={cx(
+                  "min-h-28 w-full resize-y rounded-2xl bg-canvas px-4 py-3 text-sm leading-relaxed text-ink outline-none transition placeholder:text-ink-muted focus:bg-surface focus:ring-2 focus:ring-brand-blue",
+                  errors.address && errorRing,
+                )}
+              />
+            )}
+          </Field>
+
+          <div className="grid gap-5 md:grid-cols-2">
+            <Field label="Nomor WhatsApp" required error={errors.whatsapp} fieldId="profil-whatsapp"
+              hint="Contoh: 0812 3456 7890. Disimpan dalam format +62.">
+              {(id, describedBy) => (
+                <input
+                  id={id}
+                  type="tel"
+                  inputMode="tel"
+                  autoComplete="tel"
+                  value={values.whatsapp}
+                  onChange={(e) => update("whatsapp", e.target.value)}
+                  onBlur={() => blur("whatsapp")}
+                  aria-invalid={!!errors.whatsapp}
+                  aria-describedby={describedBy}
+                  aria-required="true"
+                  className={cx(inputClass, "tabular", errors.whatsapp && errorRing)}
+                />
+              )}
+            </Field>
+
+            <Field label="Asal sekolah/kampus" required error={errors.school} fieldId="profil-school">
+              {(id, describedBy) => (
+                <input
+                  id={id}
+                  type="text"
+                  autoComplete="organization"
+                  value={values.school}
+                  onChange={(e) => update("school", e.target.value)}
+                  onBlur={() => blur("school")}
+                  aria-invalid={!!errors.school}
+                  aria-describedby={describedBy}
+                  aria-required="true"
+                  maxLength={150}
+                  className={cx(inputClass, errors.school && errorRing)}
+                />
+              )}
+            </Field>
+
+            <Field label="Jenjang" required error={errors.jenjang} fieldId="profil-jenjang">
+              {(id, describedBy) => (
+                <SelectBox>
+                  <select
+                    id={id}
+                    value={values.jenjang}
+                    onChange={(e) => update("jenjang", e.target.value as JenjangId | "")}
+                    onBlur={() => blur("jenjang")}
+                    aria-invalid={!!errors.jenjang}
+                    aria-describedby={describedBy}
+                    aria-required="true"
+                    className={cx(inputClass, "appearance-none pr-11", errors.jenjang && errorRing)}
+                  >
+                    <option value="">Pilih jenjang</option>
+                    {jenjangOptions.map((j) => (
+                      <option key={j.id} value={j.id}>
+                        {j.label}
+                      </option>
+                    ))}
+                  </select>
+                </SelectBox>
+              )}
+            </Field>
+
+            <Field
+              label={jenjang?.gradeLabel ?? "Kelas"}
+              fieldId="profil-grade"
+              hint={jenjang ? "Opsional, tetapi membantu panitia." : "Pilih jenjang terlebih dahulu."}
+            >
+              {(id, describedBy) => (
+                <SelectBox>
+                  <select
+                    id={id}
+                    value={values.grade}
+                    disabled={!jenjang}
+                    onChange={(e) => update("grade", e.target.value)}
+                    aria-describedby={describedBy}
+                    className={cx(inputClass, "appearance-none pr-11 disabled:cursor-not-allowed disabled:opacity-60")}
+                  >
+                    <option value="">
+                      {jenjang ? `Pilih ${jenjang.gradeLabel.toLowerCase()}` : "—"}
+                    </option>
+                    {jenjang?.grades.map((g) => (
+                      <option key={g} value={g}>
+                        {jenjang.gradeLabel} {g}
+                      </option>
+                    ))}
+                  </select>
+                </SelectBox>
+              )}
+            </Field>
+          </div>
+
+          {values.jenjang !== saved.jenjang && saved.jenjang !== "" && (
+            <Note>
+              Mengubah jenjang hanya berlaku untuk pendaftaran berikutnya. Pendaftaran yang
+              sudah ada tetap memakai jenjang dan sekolah saat kamu mendaftar.
+            </Note>
+          )}
+
+          <div className="flex flex-col-reverse gap-3 border-t border-line-soft pt-5 sm:flex-row sm:items-center sm:justify-between">
+            <div aria-live="polite" role="status" className="min-h-6 text-sm">
+              <AnimatePresence mode="wait" initial={false}>
+                {status === "saved" && (
+                  <motion.p
+                    key="saved"
+                    initial={reduce ? false : { opacity: 0, y: 4 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={reduce ? undefined : { opacity: 0 }}
+                    className="flex items-center gap-2 font-semibold text-success"
+                  >
+                    <Icon name="check" size={18} />
+                    Profil berhasil disimpan.
+                  </motion.p>
+                )}
+                {status === "error" && errorCount > 0 && (
+                  <motion.p
+                    key="error"
+                    initial={reduce ? false : { opacity: 0, y: 4 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={reduce ? undefined : { opacity: 0 }}
+                    className="flex items-center gap-2 font-semibold text-danger"
+                  >
+                    <Icon name="warning" size={18} />
+                    Periksa {errorCount} kolom yang belum sesuai.
+                  </motion.p>
+                )}
+                {status === "saving" && (
+                  <motion.p key="saving" className="text-ink-muted">
+                    Menyimpan perubahan…
+                  </motion.p>
+                )}
+                {status === "idle" && dirty && (
+                  <motion.p key="dirty" className="text-ink-muted">
+                    Ada perubahan yang belum disimpan.
+                  </motion.p>
+                )}
+              </AnimatePresence>
+            </div>
+            <div className="flex flex-col gap-3 sm:flex-row">
+              <Button
+                variant="ghost"
+                onClick={reset}
+                disabled={!dirty || status === "saving"}
+                className="rounded-full"
+              >
+                Batalkan perubahan
+              </Button>
+              <Button
+                type="submit"
+                variant="navy"
+                disabled={status === "saving"}
+                aria-busy={status === "saving"}
+                className="min-w-32 rounded-full"
+              >
+                {status === "saving" ? (
+                  <>
+                    <Spinner />
+                    Menyimpan…
+                  </>
+                ) : (
+                  "Simpan"
+                )}
+              </Button>
+            </div>
+          </div>
+        </form>
+      </Card>
+    </div>
+  );
+}
+
+/* ---------- Bagian kecil ---------- */
+
+const inputClass =
+  "h-12 w-full rounded-2xl bg-canvas px-4 text-sm text-ink outline-none transition placeholder:text-ink-muted focus:bg-surface focus:ring-2 focus:ring-brand-blue";
+const errorRing = "bg-danger-soft/60 ring-2 ring-danger focus:ring-danger";
+
+function Field({
+  label,
+  required,
+  hint,
+  error,
+  fieldId,
+  children,
+}: {
+  label: string;
+  required?: boolean;
+  hint?: string;
+  error?: string;
+  fieldId?: string;
+  children: (id: string, describedBy: string | undefined) => ReactNode;
+}) {
+  const auto = useId();
+  const id = fieldId ?? auto;
+  const hintId = `${id}-hint`;
+  const errId = `${id}-error`;
+  const describedBy =
+    (error ? errId : hint ? hintId : "") || undefined;
+  return (
+    <div className="flex flex-col gap-2">
+      <label htmlFor={id} className="text-[13px] font-semibold text-ink-muted">
+        {label}
+        {required && (
+          <span aria-hidden="true" className="text-danger">
+            {" "}*
+          </span>
+        )}
+      </label>
+      {children(id, describedBy)}
+      {error && (
+        <p id={errId} className="flex items-start gap-1.5 text-[13px] text-danger">
+          <Icon name="warning" size={15} className="mt-0.5 flex-none" />
+          {error}
+        </p>
+      )}
+      {hint && !error && (
+        <p id={hintId} className="text-[13px] text-ink-muted">
+          {hint}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function SelectBox({ children }: { children: ReactNode }) {
+  return (
+    <div className="relative">
+      {children}
+      <Icon
+        name="chevronRight"
+        size={18}
+        className="pointer-events-none absolute top-1/2 right-4 -translate-y-1/2 rotate-90 text-ink-muted"
+      />
+    </div>
+  );
+}
+
+function CompletenessRing({ pct, reduce }: { pct: number; reduce: boolean }) {
+  const r = 26;
+  const c = 2 * Math.PI * r;
+  return (
+    <div
+      role="progressbar"
+      aria-label="Kelengkapan profil"
+      aria-valuenow={pct}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      className="relative size-16 flex-none"
+    >
+      <svg viewBox="0 0 64 64" className="size-16 -rotate-90" aria-hidden="true">
+        <circle cx="32" cy="32" r={r} fill="none" strokeWidth="6" className="stroke-brand-mist" />
+        <motion.circle
+          cx="32"
+          cy="32"
+          r={r}
+          fill="none"
+          strokeWidth="6"
+          strokeLinecap="round"
+          strokeDasharray={c}
+          initial={false}
+          animate={{ strokeDashoffset: c * (1 - pct / 100) }}
+          transition={reduce ? { duration: 0 } : { type: "spring", stiffness: 120, damping: 20 }}
+          className={pct === 100 ? "stroke-success" : "stroke-brand-blue"}
+        />
+      </svg>
+      <span className="tabular absolute inset-0 flex items-center justify-center text-sm font-semibold">
+        {pct}%
+      </span>
+    </div>
+  );
+}
+
+function Spinner() {
+  return (
+    <span
+      aria-hidden="true"
+      className="size-4 animate-spin rounded-full border-2 border-current border-t-transparent motion-reduce:animate-none"
+    />
+  );
+}

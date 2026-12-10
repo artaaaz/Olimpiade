@@ -1,0 +1,64 @@
+@import "tailwindcss";
+
+/*
+ * Token warna Aksara Champion (sesuai canvas UI peserta).
+ * Aturan kontras: teks putih TIDAK boleh di atas brand-sky (#33A4FA),
+ * karena kontrasnya hanya 2,68:1. brand-sky dipakai sebagai dekorasi/gradien.
+ */
+@theme {
+  --color-brand-blue: #3a4efb;
+  --color-brand-blue-deep: #2f3fd9;
+  --color-brand-blue-soft: #eef0ff;
+  --color-brand-sky: #33a4fa;
+  --color-brand-lime: #e3ff3b;
+  --color-brand-lime-soft: #f6ffc8;
+  --color-brand-navy: #252943;
+  --color-brand-mist: #dee0ed;
+
+  --color-surface: #ffffff;
+  --color-canvas: #f1f2f6;
+  --color-ink: #252943;
+  --color-ink-muted: #5b6075;
+  --color-line: #e6e8f2;
+  --color-line-soft: #eef0f6;
+
+  --color-success: #15803d;
+  --color-success-soft: #e8f6ec;
+  --color-warning: #b25e09;
+  --color-warning-soft: #fff4e5;
+  --color-danger: #c62828;
+  --color-danger-soft: #fdecec;
+
+  --font-sans: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
+
+  --radius-card: 20px;
+  --radius-pill: 999px;
+}
+
+@utility bg-brand-gradient {
+  background-image: linear-gradient(135deg, #3a4efb 0%, #33a4fa 100%);
+}
+
+/* Gradien kartu hero: titik gelap di kiri supaya teks putih tetap terbaca. */
+@utility bg-hero-gradient {
+  background-image: linear-gradient(120deg, #2f3fd9 0%, #3a4efb 50%, #33a4fa 100%);
+}
+
+@utility tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+:root {
+  color-scheme: light;
+}
+
+body {
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+}
+
+:focus-visible {
+  outline: 3px solid var(--color-brand-blue);
+  outline-offset: 2px;
+}
