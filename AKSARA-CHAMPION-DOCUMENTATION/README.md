@@ -37,6 +37,7 @@ Platform olimpiade online berbasis web untuk peserta SD/MI, SMP/MTs, SMA/SMK, da
 | [07-PROJECT-PLANNING/Risk-Register.md](07-PROJECT-PLANNING/Risk-Register.md) | Register risiko | PM |
 | [07-PROJECT-PLANNING/Decision-Register.md](07-PROJECT-PLANNING/Decision-Register.md) | Keputusan terbuka, konflik, asumsi, checklist persetujuan | Client, PM |
 | [07-PROJECT-PLANNING/Traceability-Matrix.md](07-PROJECT-PLANNING/Traceability-Matrix.md) | BR → F → FR → tabel → API → test case, coverage & gap | PM, QA |
+| [08-BRAND/Brand-Guideline.md](08-BRAND/Brand-Guideline.md) | Usulan brand guideline: logo brief, warna, tipografi, komponen, gaya bahasa (menunggu persetujuan, DEC-41) | Client, desainer, developer |
 
 ## Klasifikasi Status
 

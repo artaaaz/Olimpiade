@@ -529,6 +529,7 @@ Arsitektur baseline (RECOMMENDED): **modular monolith** — satu aplikasi Next.j
 | DEC-38 | Jumlah sesi login peserta bersamaan (di luar sesi ujian) | Beberapa sesi login diizinkan; sesi ujian mengikuti DEC-24 | TBD |
 | DEC-39 | Persetujuan dua orang (four-eyes) untuk rescore dan publikasi ranking | Disarankan | RECOMMENDED |
 | DEC-40 | Kebijakan retensi data (log ujian, webhook, data pembayaran, akun tidak aktif) | Angka usulan di Database-Specification | TBD (perlu tinjauan legal) |
+| DEC-41 | Persetujuan identitas visual (brand guideline usulan vs branding resmi client, PDF A2) | Usulan di 08-BRAND/Brand-Guideline.md | TBD |
 
 ---
 

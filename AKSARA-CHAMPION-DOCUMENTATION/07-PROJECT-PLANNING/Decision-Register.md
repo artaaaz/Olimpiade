@@ -16,6 +16,8 @@
 |---|---|---|---|
 | 1.0-draft | 09-12-2026 | Register awal DEC-01..DEC-34, CF-01..CF-09, ASM-01..ASM-16 | Tim Analis Proyek |
 | 1.0-draft-r1 | 09-12-2026 | Tambah DEC-35..DEC-40 hasil konsolidasi antardokumen | Tim Analis Proyek |
+| 1.0-draft-r2 | 10-12-2026 | Tambah DEC-41 (identitas visual) dan DEC-42 (tech stack) | Tim Analis Proyek |
+| 1.0-draft-r3 | 10-12-2026 | Tambah DEC-43 (tampilan nama di leaderboard nilai) | Tim Analis Proyek |
 
 ### Cara Menggunakan
 
@@ -72,6 +74,9 @@ Referensi sumber: butir PDF *Daftar Keputusan Olimpiade* (A1–D5) dan kode flow
 | DEC-38 | Jumlah sesi login peserta bersamaan (di luar sesi ujian) | Security-Specification SEC-AUTH-10 | Satu sesi / beberapa sesi | Beberapa sesi | Beberapa sesi login; sesi ujian tetap mengikuti DEC-24 | Kebijakan sesi tidak final | 4 | Client / Tim Teknis | TBD | TBD |
 | DEC-39 | Persetujuan dua orang (four-eyes) untuk rescore & publikasi ranking | API-Specification §21 | Ya / tidak | Ya | Ya, untuk mengurangi risiko kesalahan publikasi (RSK-11) | Kontrol publikasi lemah | 8 | Client | TBD | RECOMMENDED |
 | DEC-40 | Kebijakan retensi data | Database-Specification | Angka usulan / sesuai legal | Angka usulan (PROVISIONAL) | Tinjau bersama legal terkait UU PDP | Risiko kepatuhan (RSK-08) | 12, 15 | Client / Legal | TBD | TBD |
+| DEC-41 | Persetujuan identitas visual (logo, warna, font, tagline) | PDF A2 ("Sudah ada", file belum diterima) | Pakai branding resmi client / setujui usulan Brand-Guideline / kombinasi | Usulan Brand-Guideline v0.1 | Minta file branding resmi lebih dulu; jika tidak ada, setujui usulan | Phase 2 UI/UX tertunda | 2 | Client | TBD | TBD |
+| DEC-42 | Tech stack aplikasi | Requirement-Baseline §7, FSD §arsitektur (arsitektur RECOMMENDED); NFR 3.000 peserta serentak | (a) Next.js (App Router) + TypeScript, worker Node.js, PostgreSQL 16 + PgBouncer, Redis + BullMQ, Prisma ORM, Tailwind CSS, Zod, TanStack Query, object storage S3-compatible + CDN; (b) framework lain (mis. Laravel/PHP) dengan komponen data yang sama | Opsi (a) | Opsi (a), di-deploy sebagai server Node (container) multi-instance di belakang load balancer, bukan serverless murni, agar koneksi database terkendali saat ujian serentak; region data center Indonesia. Kandidat hosting dari client: VPS ASNET 2 vCPU / 8 GB RAM / 60 GB, Ubuntu, Rp600.000/bulan + PPN 11% (Rp666.000), sudah termasuk monitoring; domain .com termasuk layanan email. Satu VPS ukuran ini perlu diuji beban (Phase 13) untuk target 3.000 peserta serentak sebelum disahkan | Setup project dan pengembangan tertunda | 3 | Client / Tim Teknis | TBD | RECOMMENDED |
+| DEC-43 | Tampilan nama di leaderboard nilai olimpiade | FSD UI-PAR-11 (kolom publik TBD untuk privasi); peserta termasuk anak di bawah umur | (a) Nama lengkap + sekolah; (b) nama disamarkan (mis. "Nad** P."); (c) campuran: juara ditampilkan lengkap, lainnya disamarkan | Nama lengkap + sekolah (dipilih tim proyek 10-12-2026; prototipe sudah memakai opsi ini) | Opsi (a) dengan dasar persetujuan publikasi nama pada registrasi dan persetujuan wali untuk peserta di bawah umur (terkait DEC-27); leaderboard hanya dapat diakses peserta yang login sampai akses publik diputuskan | Kebijakan privasi dan teks persetujuan registrasi tidak final | 4, 8 | Client / Legal | TBD | RECOMMENDED |
 
 ### A.1 Ringkasan Status Keputusan
 
@@ -79,10 +84,10 @@ Referensi sumber: butir PDF *Daftar Keputusan Olimpiade* (A1–D5) dan kode flow
 |---|---:|---|
 | PROVISIONAL | 6 | DEC-01, DEC-02, DEC-03, DEC-05, DEC-28, DEC-35 |
 | CONFLICT | 1 | DEC-04 |
-| TBD | 28 | DEC-06–DEC-15, DEC-17–DEC-22, DEC-24–DEC-26, DEC-29–DEC-31, DEC-33, DEC-34, DEC-36–DEC-38, DEC-40 |
-| RECOMMENDED | 5 | DEC-16, DEC-23, DEC-27, DEC-32, DEC-39 |
+| TBD | 29 | DEC-06–DEC-15, DEC-17–DEC-22, DEC-24–DEC-26, DEC-29–DEC-31, DEC-33, DEC-34, DEC-36–DEC-38, DEC-40, DEC-41 |
+| RECOMMENDED | 7 | DEC-16, DEC-23, DEC-27, DEC-32, DEC-39, DEC-42, DEC-43 |
 | DECIDED | 0 | — |
-| **Total** | **40** | |
+| **Total** | **43** | |
 
 > DEC-02 berstatus ganda (harga PROVISIONAL, basis harga TBD) dan dihitung pada PROVISIONAL.
 
@@ -91,8 +96,8 @@ Referensi sumber: butir PDF *Daftar Keputusan Olimpiade* (A1–D5) dan kode flow
 | Phase | DEC yang wajib diputuskan sebelum phase dimulai |
 |---|---|
 | Phase 1 — Approval dokumen | DEC-31 |
-| Phase 3 — Database & Architecture | DEC-01, DEC-08, DEC-22 |
-| Phase 4 — Auth & Participant | DEC-16, DEC-27, DEC-28, DEC-32 |
+| Phase 3 — Database & Architecture | DEC-01, DEC-08, DEC-22, DEC-42 |
+| Phase 4 — Auth & Participant | DEC-16, DEC-27, DEC-28, DEC-32, DEC-43 |
 | Phase 5 — Registration & Payment | DEC-02, DEC-06, DEC-09, DEC-10, DEC-29, DEC-30, DEC-35, DEC-36 (DEC-19 opsional) |
 | Phase 6 — Competition & Question | DEC-03, DEC-04, DEC-05, DEC-14 |
 | Phase 7 — Examination Engine | DEC-07, DEC-11, DEC-24, DEC-33, DEC-34 |
