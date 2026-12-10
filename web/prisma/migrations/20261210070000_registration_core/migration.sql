@@ -1,0 +1,3 @@
+-- Registration models are already created by 20261210123836_full_schema.
+-- This retained migration is intentionally a no-op; the early VIP benefit
+-- extension is applied after the complete schema by the later migration.

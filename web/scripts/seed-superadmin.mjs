@@ -7,10 +7,12 @@ import { randomBytes, randomUUID, scrypt } from "node:crypto";
 import { promisify } from "node:util";
 import pg from "pg";
 
-try {
-  process.loadEnvFile(".env.local");
-} catch {
-  // pakai environment sistem
+for (const envFile of [".env.local", ".env"]) {
+  try {
+    process.loadEnvFile(envFile);
+  } catch {
+    // Gunakan environment yang tersedia bila file lokal tidak ada.
+  }
 }
 
 const { DATABASE_URL, SEED_SUPERADMIN_EMAIL, SEED_SUPERADMIN_PASSWORD } = process.env;
