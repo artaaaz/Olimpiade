@@ -10,6 +10,7 @@ import { Icon } from "@/components/ui/icon";
 import { cx } from "@/components/ui/primitives";
 import { logout } from "@/server/auth/actions";
 import { AccountMenu, NotificationBell } from "@/components/layout/page-header";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { roleLabel, useSessionUser } from "@/components/layout/session-user";
 import { ToastProvider } from "./kit";
 
@@ -220,6 +221,9 @@ export function AdminShell({ children }: { children: ReactNode }) {
                 <span className="hidden rounded-full bg-white/10 px-3 py-1.5 text-xs text-white/75 xl:inline">
                   Mode demo · data contoh
                 </span>
+                <div className="text-ink">
+                  <ThemeToggle />
+                </div>
                 <div className="text-ink">
                   <NotificationBell initial={adminNotifications} />
                 </div>

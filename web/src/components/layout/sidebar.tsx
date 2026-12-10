@@ -15,6 +15,8 @@ import {
   SearchBox,
   useReadNotifications,
 } from "./page-header";
+import { ThemeToggle } from "@/components/theme-toggle";
+import { LiveSidebarSubjects } from "@/components/peserta/vip-live";
 import { roleLabel, useSessionUser } from "./session-user";
 
 /*
@@ -194,20 +196,7 @@ function EventCard({ onNavigate }: { onNavigate?: () => void }) {
           {currentEvent.name}
         </span>
         <div className="flex flex-col gap-1.5 [@media(max-height:720px)]:hidden">
-          <div className="flex justify-between text-[11px] text-white/70">
-            <span>Mapel terdaftar</span>
-            <span className="tabular">
-              {currentEvent.subjectsChosen}/{currentEvent.subjectsMax}
-            </span>
-          </div>
-          <span className="h-1.5 overflow-hidden rounded-full bg-white/15">
-            <span
-              className="block h-full rounded-full bg-brand-lime"
-              style={{
-                width: `${(currentEvent.subjectsChosen / currentEvent.subjectsMax) * 100}%`,
-              }}
-            />
-          </span>
+          <LiveSidebarSubjects />
         </div>
         <Link
           href="/kompetisi#panduan"
@@ -404,6 +393,7 @@ export function AppTopBar() {
               </span>
               <span className="font-medium">{currentEvent.name}</span>
             </Link>
+            <ThemeToggle />
             <NotificationBell />
             <AccountMenu />
           </div>

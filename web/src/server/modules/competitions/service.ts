@@ -1,0 +1,196 @@
+import "server-only";
+import { z } from "zod";
+import type { CompetitionStatus } from "@/generated/prisma/client";
+import type { Actor } from "@/server/auth/session";
+import { db } from "@/server/db";
+import { writeAudit } from "@/server/lib/audit";
+import { AppError, invalidState, notFound } from "@/server/lib/errors";
+import { slugify } from "@/server/lib/codes";
+
+/** UI-ADM-05 Event & jadwal ujian per mapel. */
+
+const date = z.coerce.date();
+
+export const competitionSchema = z
+  .object({
+    name: z.string().trim().min(3).max(150),
+    slug: z.string().trim().max(80).optional(),
+    description: z.string().trim().max(5000).optional(),
+    registrationOpenAt: date,
+    registrationCloseAt: date,
+    eventStartAt: date,
+    eventEndAt: date,
+    resultAnnounceAt: date.optional(),
+    vipPrice: z.coerce.bigint().min(BigInt(0)),
+    vipIncludedSubjects: z.number().int().min(0).max(20).default(5),
+    vipExtraSubjectPrice: z.coerce.bigint().min(BigInt(0)).default(BigInt(10000)),
+    maxSubjectsFree: z.number().int().min(1).max(20).default(5),
+    maxSubjectsVip: z.number().int().min(1).max(20).default(10),
+    freeRegistrationMode: z.enum(["AUTO_APPROVE", "REVIEW"]).default("REVIEW"),
+    freeRegistrationEnabled: z.boolean().default(true),
+    vipRegistrationEnabled: z.boolean().default(true),
+    termsText: z.string().trim().max(20000).optional(),
+    guidebookFileKey: z.string().optional(),
+    paymentExpiryMinutes: z.number().int().min(5).max(1440).default(60),
+  })
+  .refine((v) => v.registrationCloseAt > v.registrationOpenAt, {
+    path: ["registrationCloseAt"],
+    message: "Penutupan pendaftaran harus setelah pembukaan",
+  })
+  .refine((v) => v.eventEndAt >= v.eventStartAt, { path: ["eventEndAt"], message: "Tanggal selesai tidak valid" });
+
+export const competitionSubjectSchema = z
+  .object({
+    subjectId: z.string().uuid(),
+    windowStartAt: date,
+    startCloseAt: date,
+    windowEndAt: date,
+    durationMinutes: z.number().int().min(1).max(600).default(120),
+    questionCount: z.number().int().min(1).max(200).default(30),
+  })
+  .refine((v) => v.windowStartAt <= v.startCloseAt && v.startCloseAt < v.windowEndAt, {
+    path: ["windowEndAt"],
+    message: "Urutan waktu: mulai ≤ batas mulai < selesai",
+  });
+
+/** Event yang tampil ke peserta (sudah terbit). */
+export function listPublishedCompetitions() {
+  return db.competition.findMany({
+    where: { status: { in: ["PUBLISHED", "REGISTRATION_CLOSED", "ONGOING", "COMPLETED"] } },
+    orderBy: { eventStartAt: "asc" },
+    include: { subjects: { include: { subject: { include: { educationLevel: true } } }, orderBy: { windowStartAt: "asc" } } },
+  });
+}
+
+export async function getCompetitionBySlug(slug: string) {
+  const c = await db.competition.findUnique({
+    where: { slug },
+    include: {
+      subjects: { include: { subject: { include: { educationLevel: true } } }, orderBy: { windowStartAt: "asc" } },
+      freeRequirements: { where: { isActive: true }, orderBy: { sortOrder: "asc" } },
+    },
+  });
+  if (!c) throw notFound("Event");
+  return c;
+}
+
+/** Pendaftaran terbuka = PUBLISHED dan sekarang dalam periode pendaftaran. */
+export function isRegistrationOpen(c: { status: CompetitionStatus; registrationOpenAt: Date | null; registrationCloseAt: Date | null }, now = new Date()) {
+  return (
+    c.status === "PUBLISHED" &&
+    !!c.registrationOpenAt &&
+    !!c.registrationCloseAt &&
+    now >= c.registrationOpenAt &&
+    now < c.registrationCloseAt
+  );
+}
+
+export function listCompetitionsAdmin() {
+  return db.competition.findMany({
+    orderBy: { createdAt: "desc" },
+    include: { _count: { select: { registrations: true, subjects: true } } },
+  });
+}
+
+export async function saveCompetition(actor: Actor, raw: unknown, id?: string) {
+  const data = competitionSchema.parse(raw);
+  const slug = slugify(data.slug || data.name);
+  return db.$transaction(async (tx) => {
+    const before = id ? await tx.competition.findUnique({ where: { id } }) : null;
+    if (id && !before) throw notFound("Event");
+    const priceChanged =
+      before &&
+      (before.vipPrice !== data.vipPrice ||
+        before.vipIncludedSubjects !== data.vipIncludedSubjects ||
+        before.vipExtraSubjectPrice !== data.vipExtraSubjectPrice);
+    if (priceChanged) {
+      const paid = await tx.registration.count({ where: { competitionId: id, registrationType: "VIP", status: { not: "DRAFT" } } });
+      if (paid > 0) throw invalidState("Harga VIP tidak bisa diubah setelah ada pendaftar VIP.");
+    }
+    const row = id
+      ? await tx.competition.update({ where: { id }, data: { ...data, slug, updatedById: actor.id } })
+      : await tx.competition.create({ data: { ...data, slug, createdById: actor.id, updatedById: actor.id } });
+    await writeAudit(tx, { actor, action: id ? "COMPETITION.UPDATE" : "COMPETITION.CREATE", entityType: "competitions", entityId: row.id, before, after: row });
+    return row;
+  });
+}
+
+const TRANSITIONS: Record<CompetitionStatus, CompetitionStatus[]> = {
+  DRAFT: ["PUBLISHED", "ARCHIVED"],
+  PUBLISHED: ["REGISTRATION_CLOSED", "DRAFT"],
+  REGISTRATION_CLOSED: ["ONGOING", "PUBLISHED"],
+  ONGOING: ["COMPLETED"],
+  COMPLETED: ["ARCHIVED"],
+  ARCHIVED: [],
+};
+
+export async function changeCompetitionStatus(actor: Actor, id: string, next: CompetitionStatus, reason?: string) {
+  return db.$transaction(async (tx) => {
+    const c = await tx.competition.findUnique({ where: { id }, include: { _count: { select: { subjects: true } } } });
+    if (!c) throw notFound("Event");
+    if (!TRANSITIONS[c.status].includes(next)) {
+      throw invalidState(`Status event tidak bisa diubah dari ${c.status} ke ${next}.`);
+    }
+    if (next === "PUBLISHED" && c._count.subjects === 0) {
+      throw new AppError("VALIDATION", "Event harus punya minimal satu mata pelajaran sebelum diterbitkan.");
+    }
+    const row = await tx.competition.update({ where: { id }, data: { status: next, updatedById: actor.id } });
+    await writeAudit(tx, { actor, action: "COMPETITION.STATUS", entityType: "competitions", entityId: id, before: { status: c.status }, after: { status: next }, reason });
+    return row;
+  });
+}
+
+/** Tambah/ubah jadwal satu mapel dalam event. */
+export async function saveCompetitionSubject(actor: Actor, competitionId: string, raw: unknown) {
+  const data = competitionSubjectSchema.parse(raw);
+  return db.$transaction(async (tx) => {
+    const existing = await tx.competitionSubject.findUnique({
+      where: { competitionId_subjectId: { competitionId, subjectId: data.subjectId } },
+    });
+    if (existing?.packageStatus === "LOCKED" && existing.questionCount !== data.questionCount) {
+      throw invalidState("Jumlah soal tidak bisa diubah: paket soal sudah dikunci.");
+    }
+    const row = existing
+      ? await tx.competitionSubject.update({ where: { id: existing.id }, data })
+      : await tx.competitionSubject.create({ data: { ...data, competitionId } });
+    await writeAudit(tx, { actor, action: existing ? "COMPETITION_SUBJECT.UPDATE" : "COMPETITION_SUBJECT.CREATE", entityType: "competition_subjects", entityId: row.id, before: existing, after: row });
+    return row;
+  });
+}
+
+/** Aturan skor per tingkat kesulitan (WV-18). Validasi: menutupi 1..N tanpa celah/tumpang tindih. */
+export const scoringRulesSchema = z
+  .array(
+    z.object({
+      difficulty: z.enum(["EASY", "MEDIUM", "HARD", "VERY_HARD"]),
+      numberFrom: z.number().int().min(1),
+      numberTo: z.number().int().min(1),
+      points: z.number().int().min(0).max(100),
+    }),
+  )
+  .min(1);
+
+export async function saveScoringRules(actor: Actor, competitionId: string, raw: unknown, totalQuestions: number) {
+  const rules = scoringRulesSchema.parse(raw).sort((a, b) => a.numberFrom - b.numberFrom);
+  let expected = 1;
+  for (const r of rules) {
+    if (r.numberFrom !== expected || r.numberTo < r.numberFrom) {
+      throw new AppError("VALIDATION", `Rentang nomor soal harus berurutan tanpa celah (mulai dari ${expected}).`);
+    }
+    expected = r.numberTo + 1;
+  }
+  if (expected - 1 !== totalQuestions) {
+    throw new AppError("VALIDATION", `Rentang harus menutupi nomor 1–${totalQuestions}.`);
+  }
+  return db.$transaction(async (tx) => {
+    const locked = await tx.scoringRule.count({ where: { competitionId, lockedAt: { not: null } } });
+    if (locked) throw invalidState("Aturan skor sudah dikunci bersama paket soal.");
+    await tx.scoringRule.deleteMany({ where: { competitionId } });
+    await tx.scoringRule.createMany({
+      data: rules.map((r) => ({ ...r, competitionId, questionCount: r.numberTo - r.numberFrom + 1 })),
+    });
+    const maxPoints = rules.reduce((s, r) => s + (r.numberTo - r.numberFrom + 1) * r.points, 0);
+    await writeAudit(tx, { actor, action: "SCORING_RULES.SAVE", entityType: "competitions", entityId: competitionId, after: { rules, maxPoints } });
+    return { maxPoints };
+  });
+}

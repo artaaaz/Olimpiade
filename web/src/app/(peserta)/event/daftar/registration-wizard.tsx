@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Icon } from "@/components/ui/icon";
 import { Badge, Button, ButtonLink, Card, cx } from "@/components/ui/primitives";
 import {
+  freeRequirements,
   formatRupiah,
   levels,
   openEvent,
@@ -13,11 +14,20 @@ import {
 import { Steps, type Step } from "../steps";
 import { VipCard } from "@/components/vip-card";
 import { QrisCode } from "./qris-code";
+import { vipPriceBreakdown } from "@/lib/pricing";
+import { VipPriceGuide } from "@/components/vip-price-guide";
 
 type WizardStep = 1 | 2 | 3 | 4;
 type RegType = "FREE" | "VIP";
 
-const MAX = openEvent.maxSubjects;
+const MAX_FREE = openEvent.maxSubjects;
+const MAX = openEvent.maxSubjectsVip; // batas tertinggi (VIP)
+const PRICING = {
+  vipPrice: openEvent.vipPrice,
+  vipIncludedSubjects: openEvent.vipIncluded,
+  vipExtraSubjectPrice: openEvent.vipExtra,
+};
+const priceNote = `${formatRupiah(openEvent.vipPrice)} sudah dapat ${openEvent.vipIncluded} mapel, +${formatRupiah(openEvent.vipExtra)} tiap tambah 1 mapel`;
 const levelLabel = levels.find((l) => l.key === participantLevel)!.label;
 
 /**
@@ -28,6 +38,17 @@ export function RegistrationWizard() {
   const [step, setStep] = useState<WizardStep>(1);
   const [picked, setPicked] = useState<string[]>(["Matematika", "Fisika"]);
   const [type, setType] = useState<RegType>("VIP");
+  // Bukti syarat Gratis per syarat (nama file; unggah sungguhan menyusul modul storage).
+  const [proofs, setProofs] = useState<Record<string, string[]>>({});
+  const reqDone = (r: (typeof freeRequirements)[number]) => (proofs[r.id]?.length ?? 0) >= r.minFiles;
+  const allReqDone = freeRequirements.every(reqDone);
+  const addProofs = (id: string, files: FileList | null, max: number) => {
+    if (!files?.length) return;
+    const names = Array.from(files).map((f) => f.name);
+    setProofs((p) => ({ ...p, [id]: [...(p[id] ?? []), ...names].slice(0, max) }));
+  };
+  const removeProof = (id: string, i: number) =>
+    setProofs((p) => ({ ...p, [id]: (p[id] ?? []).filter((_, k) => k !== i) }));
   const headingRef = useRef<HTMLDivElement>(null);
   const firstRender = useRef(true);
 
@@ -52,10 +73,15 @@ export function RegistrationWizard() {
   const steps: Step[] = [
     { label: "Pilih mapel", state: stepState(1) },
     { label: "Jenis pendaftaran", state: stepState(2) },
-    { label: type === "VIP" ? "Pembayaran" : "Syarat gratis", state: stepState(3) },
+    { label: type === "VIP" || picked.length > MAX_FREE ? "Pembayaran" : "Syarat gratis", state: stepState(3) },
   ];
 
-  const total = type === "VIP" ? openEvent.vipPrice : 0;
+  // Total VIP mengikuti jumlah mapel; nominal final tetap dihitung ulang di server.
+  const vip = vipPriceBreakdown(picked.length, PRICING);
+  // Lebih dari batas Gratis → hanya bisa lewat VIP.
+  const freeAllowed = picked.length <= MAX_FREE;
+  const effType: RegType = freeAllowed ? type : "VIP";
+  const total = effType === "VIP" ? vip.total : 0;
 
   return (
     <>
@@ -70,7 +96,7 @@ export function RegistrationWizard() {
                   <div className="flex flex-col gap-1">
                     <h2 className="text-xl font-bold">Pilih mata pelajaran</h2>
                     <span className="text-sm text-ink-muted">
-                      Jenjang {levelLabel} · pilih 1 sampai {MAX} mapel
+                      Jenjang {levelLabel} · Gratis maks. {MAX_FREE} mapel · VIP maks. {MAX} mapel
                     </span>
                   </div>
                   <Badge tone={full ? "lime" : "blue"} className="px-3.5 py-2 text-sm text-brand-navy">
@@ -86,12 +112,17 @@ export function RegistrationWizard() {
                     {subjectsByLevel[participantLevel].map((name) => {
                       const on = picked.includes(name);
                       const dis = !on && full;
+                      // Mapel ke-(N+1) dst. kena biaya tambahan: tandai yang sudah dipilih di urutan itu,
+                      // atau yang belum dipilih bila kuota termasuk sudah habis.
+                      const extra = on
+                        ? picked.indexOf(name) >= openEvent.vipIncluded
+                        : !dis && picked.length >= openEvent.vipIncluded;
                       return (
                         <label
                           key={name}
                           className={cx(
                             "flex min-h-14 items-center gap-3 rounded-[14px] border-2 px-4 text-sm font-semibold transition",
-                            on ? "border-brand-blue bg-[#F7F8FF]" : "border-line bg-surface",
+                            on ? "border-brand-blue bg-brand-blue-tint" : "border-line bg-surface",
                             dis ? "cursor-not-allowed opacity-55" : "cursor-pointer hover:border-brand-blue/50",
                           )}
                         >
@@ -102,15 +133,47 @@ export function RegistrationWizard() {
                             onChange={() => toggle(name)}
                             className="size-[18px] flex-none accent-brand-blue"
                           />
-                          {name}
+                          <span className="flex-1">{name}</span>
+                          {extra && (
+                            <span
+                              className={cx(
+                                "tabular flex-none rounded-full px-2 py-0.5 text-[11px] font-bold",
+                                on ? "bg-brand-blue text-white" : "bg-brand-blue-soft text-brand-blue-deep",
+                              )}
+                            >
+                              +{formatRupiah(openEvent.vipExtra)}
+                            </span>
+                          )}
                         </label>
                       );
                     })}
                   </div>
                 </fieldset>
 
+                <VipPriceGuide
+                  pricing={PRICING}
+                  max={MAX}
+                  selected={picked.length}
+                  className="rounded-2xl bg-canvas p-4"
+                />
+                <div
+                  aria-live="polite"
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-brand-blue bg-brand-blue-tint px-4 py-3"
+                >
+                  <span className="flex flex-col">
+                    <span className="text-xs font-semibold text-ink-muted">Total jika VIP · {picked.length} mapel</span>
+                    <span className="text-[13px] text-ink-muted">
+                      {vip.extraSubjects > 0
+                        ? `${formatRupiah(vip.base)} + ${vip.extraSubjects} mapel tambahan × ${formatRupiah(vip.extraUnitPrice)}`
+                        : `Masih termasuk harga dasar (${vip.includedSubjects} mapel)`}
+                    </span>
+                  </span>
+                  <span className="tabular text-2xl font-semibold text-brand-blue-deep">{formatRupiah(vip.total)}</span>
+                </div>
                 <p className="text-[13px] text-ink-muted">
-                  Pilihan mapel dapat diubah sampai pendaftaran aktif.
+                  {freeAllowed
+                    ? `Jalur Gratis Rp0 (maks. ${MAX_FREE} mapel). Pilihan mapel dapat diubah sampai pendaftaran aktif.`
+                    : `Lebih dari ${MAX_FREE} mapel hanya tersedia untuk VIP.`}
                 </p>
                 <div className="flex justify-end">
                   <Button
@@ -130,65 +193,155 @@ export function RegistrationWizard() {
                 <div className="flex flex-col gap-1">
                   <h2 className="text-xl font-bold">Pilih jenis pendaftaran</h2>
                   <span className="text-sm text-ink-muted">
-                    Kedua jenis bisa memilih hingga {MAX} mapel.
+                    Gratis hingga {MAX_FREE} mapel. VIP: {priceNote}.
                   </span>
                 </div>
                 <div role="radiogroup" aria-label="Jenis pendaftaran" className="grid gap-4 sm:grid-cols-2">
                   <TypeOption
-                    selected={type === "FREE"}
+                    selected={effType === "FREE"}
                     onSelect={() => setType("FREE")}
+                    disabled={!freeAllowed}
                     title="Gratis"
                     price="Rp0"
-                    desc="Lengkapi syarat pendaftaran gratis. Pendaftaran aktif setelah ditinjau panitia."
+                    desc={
+                      freeAllowed
+                        ? "Syarat: pasang twibbon, story IG, tag 5 teman di komentar, share ke 5 grup. Aktif setelah ditinjau panitia."
+                        : `Maksimal ${MAX_FREE} mapel. Kurangi pilihan mapel untuk memakai jalur Gratis.`
+                    }
                   />
                   <TypeOption
-                    selected={type === "VIP"}
+                    selected={effType === "VIP"}
                     onSelect={() => setType("VIP")}
                     title="VIP"
-                    price={formatRupiah(openEvent.vipPrice)}
+                    price={formatRupiah(vip.total)}
                     badge="Langsung aktif"
-                    desc="Bayar dengan QRIS. Pendaftaran aktif otomatis setelah pembayaran terverifikasi."
+                    desc={`Untuk ${picked.length} mapel. Bayar dengan QRIS, aktif otomatis setelah lunas.`}
                   />
                 </div>
+                {effType === "VIP" && (
+                  <VipPriceGuide
+                    pricing={PRICING}
+                    max={MAX}
+                    selected={picked.length}
+                    className="rounded-2xl bg-canvas p-4"
+                  />
+                )}
                 <NavRow
                   onBack={() => setStep(1)}
                   next={
                     <Button variant="blue" className="min-h-12 px-6 text-[15px]" onClick={() => setStep(3)}>
-                      {type === "VIP" ? "Lanjut ke pembayaran" : "Lanjut lengkapi syarat"}
+                      {effType === "VIP" ? "Lanjut ke pembayaran" : "Lanjut lengkapi syarat"}
                     </Button>
                   }
                 />
               </div>
             )}
 
-            {step === 3 && type === "FREE" && (
+            {step === 3 && effType === "FREE" && (
               <div className="flex flex-col gap-[18px]">
                 <div className="flex flex-col gap-1">
                   <h2 className="text-xl font-bold">Lengkapi syarat pendaftaran gratis</h2>
                   <span className="text-sm text-ink-muted">
-                    Daftar syarat ditetapkan panitia untuk event ini.
+                    Kerjakan ke-{freeRequirements.length} syarat di bawah, lalu unggah tangkapan layarnya. Panitia akan
+                    memeriksa buktimu.
                   </span>
                 </div>
                 <div className="flex flex-col gap-3">
-                  <label className="flex min-h-14 cursor-pointer items-center gap-3 rounded-[14px] border border-line p-4 text-sm font-semibold">
-                    <input type="checkbox" className="size-[18px] flex-none accent-brand-blue" />
-                    [Syarat 1 — ditetapkan panitia]
-                  </label>
-                  <div className="flex flex-wrap items-center gap-3 rounded-[14px] border border-dashed border-[#C9CCE0] p-4">
-                    <span className="flex flex-[1_1_200px] flex-col gap-0.5">
-                      <span className="text-sm font-semibold">[Syarat 2 — unggah bukti]</span>
-                      <span className="text-xs text-ink-muted">JPG, PNG, atau PDF · maks. 2 MB</span>
-                    </span>
-                    <label className="inline-flex min-h-11 cursor-pointer items-center rounded-xl border-[1.5px] border-brand-blue bg-surface px-4 text-[13px] font-bold text-brand-blue-deep focus-within:outline-3 focus-within:outline-brand-blue hover:bg-brand-blue-soft">
-                      Pilih file
-                      <input type="file" accept=".jpg,.jpeg,.png,.pdf" className="sr-only" />
-                    </label>
-                  </div>
+                  {freeRequirements.map((r, idx) => {
+                    const files = proofs[r.id] ?? [];
+                    const done = reqDone(r);
+                    const max = Math.max(r.minFiles, 1) + (r.minFiles > 1 ? 5 : 0);
+                    return (
+                      <div
+                        key={r.id}
+                        className={cx(
+                          "flex flex-col gap-3 rounded-[14px] border p-4",
+                          done ? "border-success bg-success-soft/40" : "border-dashed border-line-strong",
+                        )}
+                      >
+                        <div className="flex flex-wrap items-start gap-3">
+                          <span
+                            className={cx(
+                              "flex size-7 flex-none items-center justify-center rounded-full text-xs font-bold",
+                              done ? "bg-success text-white dark:text-brand-navy" : "bg-brand-blue-soft text-brand-blue-deep",
+                            )}
+                          >
+                            {done ? <Icon name="check" size={14} strokeWidth={3} /> : idx + 1}
+                          </span>
+                          <span className="flex min-w-0 flex-[1_1_200px] flex-col gap-0.5">
+                            <span className="text-sm font-semibold">{r.title}</span>
+                            <span className="text-xs leading-relaxed text-ink-muted">{r.desc}</span>
+                            <span className="text-xs text-ink-muted">
+                              JPG/PNG · maks. 2 MB
+                              {r.minFiles > 1 && (
+                                <>
+                                  {" "}
+                                  ·{" "}
+                                  <b className={done ? "text-success" : "text-ink"}>
+                                    {files.length}/{r.minFiles} bukti
+                                  </b>
+                                </>
+                              )}
+                            </span>
+                          </span>
+                          {files.length < max && (
+                            <label className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-xl border-[1.5px] border-brand-blue bg-surface px-4 text-[13px] font-bold text-brand-blue-deep focus-within:outline-3 focus-within:outline-brand-blue hover:bg-brand-blue-soft">
+                              <Icon name="plus" size={15} />
+                              {files.length ? "Tambah bukti" : r.minFiles > 1 ? `Unggah ${r.minFiles} bukti` : "Unggah bukti"}
+                              <input
+                                type="file"
+                                accept=".jpg,.jpeg,.png"
+                                multiple={r.minFiles > 1}
+                                className="sr-only"
+                                aria-label={`Unggah bukti: ${r.title}`}
+                                onChange={(e) => {
+                                  addProofs(r.id, e.target.files, max);
+                                  e.target.value = "";
+                                }}
+                              />
+                            </label>
+                          )}
+                        </div>
+                        {files.length > 0 && (
+                          <ul className="flex flex-wrap gap-2 pl-10">
+                            {files.map((name, i) => (
+                              <li
+                                key={name + i}
+                                className="flex max-w-full items-center gap-1.5 rounded-full bg-surface px-3 py-1.5 text-xs font-semibold ring-1 ring-line"
+                              >
+                                <Icon name="image" size={13} />
+                                <span className="max-w-[160px] truncate">{name}</span>
+                                <button
+                                  type="button"
+                                  aria-label={`Hapus ${name}`}
+                                  onClick={() => removeProof(r.id, i)}
+                                  className="text-ink-muted hover:text-danger"
+                                >
+                                  <Icon name="close" size={13} />
+                                </button>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
+                {!allReqDone && (
+                  <p className="text-[13px] text-ink-muted">
+                    Tombol kirim aktif setelah semua syarat punya bukti (
+                    {freeRequirements.filter(reqDone).length}/{freeRequirements.length} selesai).
+                  </p>
+                )}
                 <NavRow
                   onBack={() => setStep(2)}
                   next={
-                    <Button variant="blue" className="min-h-12 px-6 text-[15px]" onClick={() => setStep(4)}>
+                    <Button
+                      variant="blue"
+                      className="min-h-12 px-6 text-[15px]"
+                      disabled={!allReqDone}
+                      onClick={() => setStep(4)}
+                    >
                       Kirim untuk ditinjau
                     </Button>
                   }
@@ -196,7 +349,7 @@ export function RegistrationWizard() {
               </div>
             )}
 
-            {step === 3 && type === "VIP" && (
+            {step === 3 && effType === "VIP" && (
               <div className="flex flex-col items-center gap-6 sm:flex-row sm:items-center">
                 <div className="flex flex-none flex-col items-center gap-2.5 rounded-[20px] border border-line p-4">
                   <QrisCode />
@@ -207,8 +360,9 @@ export function RegistrationWizard() {
                   <div className="flex flex-col gap-0.5">
                     <span className="text-[13px] text-ink-muted">Total pembayaran</span>
                     <span className="tabular text-[30px] leading-tight font-semibold">
-                      {formatRupiah(openEvent.vipPrice)}
+                      {formatRupiah(vip.total)}
                     </span>
+                    <PriceLines vip={vip} />
                   </div>
                   <PaymentCountdown />
                   <ol className="list-decimal pl-[18px] text-[13px] leading-[1.7] text-ink-muted">
@@ -225,7 +379,7 @@ export function RegistrationWizard() {
                     </Button>
                   </div>
                   <p className="text-xs text-ink-muted">
-                    Simpan bukti pembayaranmu. Pembayaran tidak dapat dikembalikan.
+                    Status pembayaran bisa dipantau kapan saja di menu Pembayaran. Pembayaran tidak dapat dikembalikan.
                   </p>
                 </div>
               </div>
@@ -237,14 +391,14 @@ export function RegistrationWizard() {
                   <Icon name="check" size={32} strokeWidth={2.5} />
                 </span>
                 <h2 className="text-[22px] font-semibold">
-                  {type === "VIP" ? "Pembayaran berhasil, pendaftaran aktif" : "Pendaftaran terkirim"}
+                  {effType === "VIP" ? "Pembayaran berhasil, pendaftaran aktif" : "Pendaftaran terkirim"}
                 </h2>
                 <p className="max-w-[420px] text-sm leading-relaxed text-ink-muted">
-                  {type === "VIP"
+                  {effType === "VIP"
                     ? "Mapel pilihanmu sudah tercatat. Jadwal ujian dapat dilihat di My Competition."
                     : "Panitia akan meninjau syarat pendaftaran gratismu. Status dapat dipantau di My Competition."}
                 </p>
-                {type === "VIP" && (
+                {effType === "VIP" && (
                   <div className="flex flex-col items-center gap-2 py-2">
                     <VipCard width={220} />
                     <span className="text-xs text-ink-muted">Kartu VIP-mu sudah aktif. Klik untuk membalik.</span>
@@ -263,7 +417,7 @@ export function RegistrationWizard() {
           <dl className="flex flex-col gap-2.5 text-[13px]">
             <SummaryRow label="Event" value={openEvent.shortName} />
             <SummaryRow label="Jenjang" value={levelLabel} />
-            <SummaryRow label="Jenis" value={type === "VIP" ? "VIP" : "Gratis"} />
+            <SummaryRow label="Jenis" value={effType === "VIP" ? "VIP" : "Gratis"} />
           </dl>
           <div className="flex flex-col gap-2 border-t border-line-soft pt-3.5">
             <span className="text-[13px] font-semibold text-ink-muted">
@@ -282,6 +436,11 @@ export function RegistrationWizard() {
               </ul>
             )}
           </div>
+          {effType === "VIP" && picked.length > 0 && (
+            <div className="border-t border-line-soft pt-3.5">
+              <PriceLines vip={vip} />
+            </div>
+          )}
           <div className="flex items-center justify-between border-t border-line-soft pt-3.5">
             <span className="text-sm font-semibold">Total</span>
             <span className="tabular text-[22px] font-semibold">{formatRupiah(total)}</span>
@@ -299,9 +458,11 @@ function TypeOption({
   price,
   desc,
   badge,
+  disabled,
 }: {
   selected: boolean;
   onSelect: () => void;
+  disabled?: boolean;
   title: string;
   price: string;
   desc: string;
@@ -312,10 +473,13 @@ function TypeOption({
       type="button"
       role="radio"
       aria-checked={selected}
+      aria-disabled={disabled || undefined}
+      disabled={disabled}
       onClick={onSelect}
       className={cx(
         "flex flex-col gap-2.5 rounded-[20px] border-2 p-5 text-left transition sm:p-[22px]",
-        selected ? "border-brand-blue bg-[#F7F8FF]" : "border-line bg-surface hover:border-brand-blue/50",
+        selected ? "border-brand-blue bg-brand-blue-tint" : "border-line bg-surface hover:border-brand-blue/50",
+        disabled && "cursor-not-allowed opacity-55 hover:border-line",
       )}
     >
       <span className="flex items-center justify-between gap-2">
@@ -336,6 +500,26 @@ function NavRow({ onBack, next }: { onBack: () => void; next: React.ReactNode })
       </Button>
       {next}
     </div>
+  );
+}
+
+/** Rincian harga VIP: dasar + mapel tambahan. */
+function PriceLines({ vip }: { vip: ReturnType<typeof vipPriceBreakdown> }) {
+  return (
+    <dl className="flex flex-col gap-1.5 text-[13px]">
+      <div className="flex justify-between gap-3">
+        <dt className="text-ink-muted">VIP (termasuk {vip.includedSubjects} mapel)</dt>
+        <dd className="tabular font-semibold">{formatRupiah(vip.base)}</dd>
+      </div>
+      {vip.extraSubjects > 0 && (
+        <div className="flex justify-between gap-3">
+          <dt className="text-ink-muted">
+            Mapel tambahan {vip.extraSubjects} × {formatRupiah(vip.extraUnitPrice)}
+          </dt>
+          <dd className="tabular font-semibold">{formatRupiah(vip.extraTotal)}</dd>
+        </div>
+      )}
+    </dl>
   );
 }
 

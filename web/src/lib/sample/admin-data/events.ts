@@ -43,6 +43,10 @@ export type AdminEvent = {
   regOpen: string;
   regClose: string;
   vipPrice: number;
+  /** Mapel yang sudah termasuk harga dasar VIP. */
+  vipIncluded: number;
+  /** Biaya per mapel tambahan (Rp). */
+  vipExtra: number;
   maxFree: number;
   maxVip: number;
   freeMode: FreeMode;
@@ -214,8 +218,10 @@ export const adminEvents: AdminEvent[] = [
     regOpen: "2026-11-15T08:00:00+07:00",
     regClose: "2026-12-20T23:59:00+07:00",
     vipPrice: 30000,
+    vipIncluded: 5,
+    vipExtra: 10000,
     maxFree: 5,
-    maxVip: 5,
+    maxVip: 10,
     freeMode: "REVIEW",
     guidebook: { name: "Buku-Panduan-Aksara-Champion-Des-2026.pdf", sizeKb: 4820 },
     registrants: 6210,
@@ -240,6 +246,8 @@ export const adminEvents: AdminEvent[] = [
     regOpen: "2026-12-01T08:00:00+07:00",
     regClose: "2026-12-08T23:59:00+07:00",
     vipPrice: 0,
+    vipIncluded: 5,
+    vipExtra: 0,
     maxFree: 2,
     maxVip: 2,
     freeMode: "AUTO_APPROVE",
@@ -262,8 +270,10 @@ export const adminEvents: AdminEvent[] = [
     regOpen: "2026-12-30T08:00:00+07:00",
     regClose: "2027-01-22T23:59:00+07:00",
     vipPrice: 30000,
+    vipIncluded: 5,
+    vipExtra: 10000,
     maxFree: 5,
-    maxVip: 5,
+    maxVip: 10,
     freeMode: "REVIEW",
     guidebook: null,
     registrants: 0,
@@ -287,8 +297,10 @@ export const adminEvents: AdminEvent[] = [
     regOpen: "2027-02-01T08:00:00+07:00",
     regClose: "2027-02-25T23:59:00+07:00",
     vipPrice: 25000,
+    vipIncluded: 5,
+    vipExtra: 10000,
     maxFree: 3,
-    maxVip: 5,
+    maxVip: 10,
     freeMode: "AUTO_APPROVE",
     guidebook: null,
     registrants: 0,
@@ -309,8 +321,10 @@ export const adminEvents: AdminEvent[] = [
     regOpen: "2026-10-10T08:00:00+07:00",
     regClose: "2026-11-20T23:59:00+07:00",
     vipPrice: 30000,
+    vipIncluded: 5,
+    vipExtra: 10000,
     maxFree: 5,
-    maxVip: 5,
+    maxVip: 10,
     freeMode: "REVIEW",
     guidebook: { name: "Buku-Panduan-Aksara-Champion-Nov-2026.pdf", sizeKb: 4510 },
     registrants: 4875,
@@ -335,8 +349,10 @@ export const adminEvents: AdminEvent[] = [
     regOpen: "2026-09-12T08:00:00+07:00",
     regClose: "2026-10-18T23:59:00+07:00",
     vipPrice: 30000,
+    vipIncluded: 5,
+    vipExtra: 10000,
     maxFree: 5,
-    maxVip: 5,
+    maxVip: 10,
     freeMode: "REVIEW",
     guidebook: { name: "Buku-Panduan-Okt-2026.pdf", sizeKb: 3980 },
     registrants: 3120,
@@ -361,8 +377,10 @@ export const adminEvents: AdminEvent[] = [
     regOpen: "2026-08-15T08:00:00+07:00",
     regClose: "2026-09-20T23:59:00+07:00",
     vipPrice: 30000,
+    vipIncluded: 5,
+    vipExtra: 10000,
     maxFree: 5,
-    maxVip: 5,
+    maxVip: 10,
     freeMode: "AUTO_APPROVE",
     guidebook: { name: "Buku-Panduan-Sep-2026.pdf", sizeKb: 3120 },
     registrants: 1890,

@@ -21,6 +21,7 @@ export const pesertaNav: NavGroup[] = [
       { href: "/beranda", label: "Beranda", icon: "home", ui: "UI-PAR-01" },
       { href: "/event", label: "Pilih Event", icon: "calendar", ui: "UI-PAR-03" },
       { href: "/kompetisi", label: "My Competition", icon: "clipboard", ui: "UI-PAR-06" },
+      { href: "/pembayaran", label: "Pembayaran", icon: "qr" },
     ],
   },
   {

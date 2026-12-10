@@ -16,6 +16,9 @@ export const upcomingSubjects = [
   { code: "ING", name: "Bahasa Inggris", when: "Sen, 29 Des · 08.00 WIB" },
 ];
 
+/** Mapel yang dipilih saat daftar VIP (5 mapel = Rp30.000). */
+export const baseSubjectNames = [readySubject.name, ...upcomingSubjects.map((s) => s.name)];
+
 export const questionComposition = [
   { range: "No. 1–8", level: "Easy", points: 2 },
   { range: "No. 9–16", level: "Medium", points: 3 },

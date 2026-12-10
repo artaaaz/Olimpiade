@@ -76,7 +76,7 @@ export function SubjectTabs({
         {isPublished && results[active] ? (
           results[active]
         ) : (
-          <section className="flex flex-col items-center gap-3 rounded-3xl border border-dashed border-[#C9CCE0] bg-surface px-6 py-12 text-center sm:px-7">
+          <section className="flex flex-col items-center gap-3 rounded-3xl border border-dashed border-line-strong bg-surface px-6 py-12 text-center sm:px-7">
             <span className="flex size-14 items-center justify-center rounded-2xl bg-brand-blue-soft text-brand-blue">
               <Icon name="clock" size={26} />
             </span>

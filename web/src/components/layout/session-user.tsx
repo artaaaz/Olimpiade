@@ -6,7 +6,7 @@ import { createContext, useContext, type ReactNode } from "react";
 export type SessionUser = {
   name: string;
   email: string;
-  role: "SUPER_ADMIN" | "ADMIN" | "PARTICIPANT";
+  role: "SUPER_ADMIN" | "ADMIN" | "EXAMINER" | "PARTICIPANT";
   initials: string;
 };
 
@@ -32,6 +32,7 @@ export function useSessionUser() {
 
 export const roleLabel: Record<SessionUser["role"], string> = {
   SUPER_ADMIN: "Super Admin",
-  ADMIN: "Admin",
+  ADMIN: "Panitia",
+  EXAMINER: "Penyusun Soal",
   PARTICIPANT: "Peserta",
 };

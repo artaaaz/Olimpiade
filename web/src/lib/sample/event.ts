@@ -9,12 +9,43 @@ export const openEvent = {
     { label: "Jadwal ujian", value: "27–29 Des 2026" },
     { label: "Pendaftaran ditutup", value: "20 Des 2026" },
     { label: "Per mapel", value: "30 soal · 120 menit" },
-    { label: "Maksimal", value: "5 mapel" },
+    { label: "Maksimal", value: "Gratis 5 · VIP 10 mapel" },
   ],
-  vipPrice: 30000,
-  maxSubjects: 5,
+  vipPrice: 30000, // sudah termasuk 5 mapel
+  vipIncluded: 5,
+  vipExtra: 10000, // per mapel tambahan (mapel ke-6 dst.)
+  maxSubjects: 5, // jalur Gratis
+  maxSubjectsVip: 10,
   guideUrl: "/demo/buku-panduan", // DEMO; file resmi buku panduan: TBD panitia
 };
+
+/** Syarat jalur Gratis (sama dengan seed free_requirements). minFiles = jumlah bukti minimal. */
+export const freeRequirements = [
+  {
+    id: "twibbon",
+    title: "Pasang twibbon Aksara Champion",
+    desc: "Pasang twibbon resmi di Instagram, lalu unggah tangkapan layar postingannya.",
+    minFiles: 1,
+  },
+  {
+    id: "story",
+    title: "Bagikan ke Instagram Story",
+    desc: "Bagikan poster/twibbon ke Instagram Story, lalu unggah tangkapan layar story-nya.",
+    minFiles: 1,
+  },
+  {
+    id: "tag",
+    title: "Tag minimal 5 teman di kolom komentar",
+    desc: "Komentar di postingan resmi dengan menandai (tag) minimal 5 teman, lalu unggah tangkapan layarnya.",
+    minFiles: 1,
+  },
+  {
+    id: "grup",
+    title: "Share ke minimal 5 grup",
+    desc: "Bagikan info lomba ke minimal 5 grup (WhatsApp/Telegram/dll.). Unggah 1 tangkapan layar per grup.",
+    minFiles: 5,
+  },
+];
 
 export const guideTopics = [
   "Aturan ujian, jadwal, dan durasi tiap mapel",
