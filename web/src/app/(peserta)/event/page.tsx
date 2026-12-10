@@ -6,6 +6,7 @@ import { VipPriceGuide } from "@/components/vip-price-guide";
 import { GuideCard, SubjectsByLevel } from "./event-interactive";
 import { MySubjectsCard } from "./my-subjects-card";
 import { Breadcrumb, Steps } from "./steps";
+import { ParticipantAgenda } from "./participant-agenda";
 
 export const metadata: Metadata = { title: "Pilih Event" };
 
@@ -29,6 +30,8 @@ export default function EventPage() {
           { label: "Jenis pendaftaran", state: "next" },
         ]}
       />
+
+      <ParticipantAgenda />
 
       <section className="grid items-stretch gap-5 xl:grid-cols-[2fr_1fr]">
         <article className="flex flex-col overflow-hidden rounded-3xl border border-line bg-surface">

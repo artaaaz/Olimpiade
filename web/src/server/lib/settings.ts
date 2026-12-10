@@ -22,6 +22,9 @@ export const SETTING_DEFAULTS = {
   "ranking.winner_count": 3, // DEC-12
   "ranking.four_eyes": true, // DEC-39: penghitung ≠ penerbit ranking
   "loyalty.points_per_exam": 10, // DEC-15 (contoh, menunggu keputusan)
+  "vip.initial_loyalty_points": 2,
+  "vip.early_benefit_limit": 300,
+  "vip.max_subjects": 1,
 } as const;
 
 export type SettingKey = keyof typeof SETTING_DEFAULTS;

@@ -6,6 +6,9 @@ import { errorResponse } from "@/server/lib/errors";
 
 const querySchema = z.object({
   status: z.enum(["SUBMITTED", "APPROVED", "REJECTED"]).optional(),
+  competitionId: z.string().uuid().optional(),
+  requirementId: z.string().uuid().optional(),
+  q: z.string().trim().max(100).optional(),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(25),
 });
@@ -27,8 +30,22 @@ export async function GET(request: NextRequest) {
 
   try {
     const filters = querySchema.parse(Object.fromEntries(request.nextUrl.searchParams.entries()));
-    const where = filters.status ? { status: filters.status } : {};
-    const [total, evidences] = await db.$transaction([
+    const where = {
+      ...(filters.status ? { status: filters.status } : {}),
+      ...(filters.requirementId ? { freeRequirementId: filters.requirementId } : {}),
+      ...(filters.competitionId ? { registration: { competitionId: filters.competitionId } } : {}),
+      ...(filters.q
+        ? {
+            OR: [
+              { registration: { fullNameSnapshot: { contains: filters.q, mode: "insensitive" as const } } },
+              { registration: { user: { email: { contains: filters.q, mode: "insensitive" as const } } } },
+              { freeRequirement: { title: { contains: filters.q, mode: "insensitive" as const } } },
+              { registrationId: filters.q },
+            ],
+          }
+        : {}),
+    };
+    const [total, evidences, requirements, competitions] = await db.$transaction([
       db.registrationRequirementSubmission.count({ where }),
       db.registrationRequirementSubmission.findMany({
         where,
@@ -37,6 +54,10 @@ export async function GET(request: NextRequest) {
         take: filters.pageSize,
         include: {
           freeRequirement: true,
+          history: {
+            orderBy: { createdAt: "asc" },
+            include: { actor: { select: { id: true, name: true, email: true, role: true } } },
+          },
           registration: {
             select: {
               id: true,
@@ -49,8 +70,18 @@ export async function GET(request: NextRequest) {
           },
         },
       }),
+      db.freeRequirement.findMany({
+        where: { isActive: true, isRequired: true },
+        orderBy: [{ competition: { name: "asc" } }, { sortOrder: "asc" }],
+        select: { id: true, title: true, competitionId: true, competition: { select: { name: true } } },
+      }),
+      db.competition.findMany({
+        where: { registrations: { some: { submissions: { some: {} } } } },
+        orderBy: { name: "asc" },
+        select: { id: true, name: true },
+      }),
     ]);
-    return Response.json({ total, page: filters.page, pageSize: filters.pageSize, evidences });
+    return Response.json({ total, page: filters.page, pageSize: filters.pageSize, evidences, requirements, competitions });
   } catch (error) {
     return errorResponse(error);
   }

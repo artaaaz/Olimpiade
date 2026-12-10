@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
+    "test": "node --experimental-strip-types tests/run-tests.mjs",
     "postinstall": "prisma generate",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
@@ -15,6 +16,8 @@
     "db:seed": "node scripts/seed-superadmin.mjs",
     "db:bootstrap-admin": "node scripts/seed-superadmin.mjs --admin-only",
     "db:seed:master": "node scripts/seed-master.mjs",
+    "db:seed:registration": "node scripts/seed-registration-config.mjs",
+    "db:cleanup:demo": "node scripts/cleanup-demo-data.mjs",
     "db:studio": "prisma studio"
   },
   "dependencies": {
