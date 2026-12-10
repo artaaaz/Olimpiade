@@ -9,13 +9,19 @@
 import { randomBytes } from "node:crypto";
 import pg from "pg";
 
-try {
-  process.loadEnvFile(".env.local");
-} catch {
-  // pakai environment sistem
+for (const envFile of [".env.local", ".env"]) {
+  try {
+    process.loadEnvFile(envFile);
+  } catch {
+    // Gunakan environment yang tersedia bila file lokal tidak ada.
+  }
+}
+if (process.env.NODE_ENV === "production") {
+  console.error("Seeder master berisi konfigurasi event provisional dan tidak boleh dijalankan di production.");
+  process.exit(1);
 }
 if (!process.env.DATABASE_URL) {
-  console.error("Isi DATABASE_URL di .env.local");
+  console.error("Isi DATABASE_URL di .env.local, .env, atau environment sistem.");
   process.exit(1);
 }
 

@@ -87,9 +87,13 @@ const notImplemented = (code: string): PaymentProvider => ({
   inquiry: () => Promise.reject(new AppError("PROVIDER_ERROR", `Adapter ${code} belum dibuat.`)),
 });
 
-export function getProvider(code: string = env.PAYMENT_PROVIDER): PaymentProvider {
-  if (code === "MOCK") return mockProvider;
-  return notImplemented(code);
+export function getProvider(code?: string): PaymentProvider {
+  const selected = code ?? env.PAYMENT_PROVIDER ?? (env.NODE_ENV === "production" ? undefined : "MOCK");
+  if (!selected) {
+    throw new AppError("PROVIDER_ERROR", "PAYMENT_PROVIDER belum dikonfigurasi; operasi pembayaran dinonaktifkan.");
+  }
+  if (selected === "MOCK") return mockProvider;
+  return notImplemented(selected);
 }
 
 /** Dipakai skrip uji untuk menandatangani webhook simulasi. */

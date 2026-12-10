@@ -249,15 +249,16 @@ model User {
   createdAt          DateTime   @default(now()) @map("created_at") @db.Timestamptz
   updatedAt          DateTime   @updatedAt @map("updated_at") @db.Timestamptz
 
-  profile       ParticipantProfile?
-  sessions      UserSession[]
-  authTokens    AuthToken[]
-  registrations Registration[]       @relation("RegistrationOwner")
-  examSessions  ExamSession[]
-  certificates  Certificate[]
-  notifications Notification[]
-  loyalty       LoyaltyTransaction[] @relation("LoyaltyOwner")
-  rankings      RankingResult[]
+  profile          ParticipantProfile?
+  sessions         UserSession[]
+  authTokens       AuthToken[]
+  registrations    Registration[]       @relation("RegistrationOwner")
+  vipEarlyBenefits VipEarlyBenefit[]
+  examSessions     ExamSession[]
+  certificates     Certificate[]
+  notifications    Notification[]
+  loyalty          LoyaltyTransaction[] @relation("LoyaltyOwner")
+  rankings         RankingResult[]
 
   // Jejak aktor staf
   competitionsCreated   Competition[]                       @relation("CompetitionCreatedBy")
@@ -498,9 +499,10 @@ model Registration {
   createdAt          DateTime           @default(now()) @map("created_at") @db.Timestamptz
   updatedAt          DateTime           @updatedAt @map("updated_at") @db.Timestamptz
 
-  subjects    RegistrationSubject[]
-  submissions RegistrationRequirementSubmission[]
-  payments    Payment[]
+  subjects        RegistrationSubject[]
+  submissions     RegistrationRequirementSubmission[]
+  payments        Payment[]
+  vipEarlyBenefit VipEarlyBenefit?
 
   @@unique([userId, competitionId])
   @@index([competitionId, status, registrationType])
@@ -547,6 +549,24 @@ model RegistrationRequirementSubmission {
 
   @@unique([registrationId, freeRequirementId])
   @@map("registration_requirement_submissions")
+}
+
+/// Slot ordinal VIP lintas event; satu baris per pendaftaran VIP yang berhasil.
+model VipEarlyBenefit {
+  id             String       @id @default(uuid(7)) @db.Uuid
+  userId         String       @map("user_id") @db.Uuid
+  user           User         @relation(fields: [userId], references: [id], onDelete: Restrict)
+  registrationId String       @unique @map("registration_id") @db.Uuid
+  registration   Registration @relation(fields: [registrationId], references: [id], onDelete: Restrict)
+  ordinal        Int          @unique
+  eligible       Boolean
+  benefitType    String       @default("EARLY_VIP_GUIDEBOOK") @map("benefit_type")
+  grantedAt      DateTime?    @map("granted_at") @db.Timestamptz
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([userId, createdAt])
+  @@index([eligible, ordinal])
+  @@map("vip_early_benefits")
 }
 
 // ------------------------------------------------- M-07 PEMBAYARAN ----------

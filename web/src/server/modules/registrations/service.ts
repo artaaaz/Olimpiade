@@ -1,4 +1,5 @@
 import "server-only";
+import { head } from "@vercel/blob";
 import { z } from "zod";
 import type { Prisma, RegistrationStatus } from "@/generated/prisma/client";
 import type { Actor } from "@/server/auth/session";
@@ -8,7 +9,38 @@ import { AppError, invalidState, notFound } from "@/server/lib/errors";
 import { isRegistrationOpen } from "@/server/modules/competitions/service";
 import { notify } from "@/server/modules/notifications/service";
 import { getProfile, isProfileComplete } from "@/server/modules/profile/service";
+import { awardPoints } from "@/server/modules/loyalty/service";
 import { vipTotal, type VipPricing } from "@/lib/pricing";
+
+const VIP_EARLY_BENEFIT_LIMIT = 300;
+const MAX_EVIDENCE_SIZE = 4 * 1024 * 1024;
+const ALLOWED_EVIDENCE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
+
+async function validateEvidenceKeys(
+  userId: string,
+  competitionId: string,
+  requirements: z.infer<typeof requirementInput>[],
+) {
+  const supplied = new Set<string>();
+  for (const requirement of requirements) {
+    for (const fileKey of requirement.fileKeys) {
+      const prefix = `registration-evidence/${userId}/${competitionId}/${requirement.freeRequirementId}/`;
+      if (!fileKey.startsWith(prefix) || supplied.has(fileKey)) {
+        throw new AppError("VALIDATION", "Referensi bukti tidak valid atau sudah dipakai.");
+      }
+      supplied.add(fileKey);
+      let metadata;
+      try {
+        metadata = await head(fileKey);
+      } catch {
+        throw new AppError("VALIDATION", "File bukti tidak ditemukan di penyimpanan privat.");
+      }
+      if (metadata.pathname !== fileKey || metadata.size < 1 || metadata.size > MAX_EVIDENCE_SIZE || !ALLOWED_EVIDENCE_TYPES.has(metadata.contentType)) {
+        throw new AppError("VALIDATION", "File bukti tidak memenuhi format atau ukuran yang diizinkan.");
+      }
+    }
+  }
+}
 
 /**
  * FC-04 Pendaftaran event.
@@ -43,6 +75,17 @@ export const registerSchema = z.object({
 export async function register(actor: Actor, raw: unknown) {
   const input = registerSchema.parse(raw);
   const subjectIds = [...new Set(input.competitionSubjectIds)];
+
+  if (input.registrationType === "FREE") {
+    const reqIds = input.requirements.map((item) => item.freeRequirementId);
+    if (new Set(reqIds).size !== reqIds.length) throw new AppError("VALIDATION", "Syarat bukti tidak boleh dikirim ganda.");
+    const validRequirements = await db.freeRequirement.findMany({
+      where: { id: { in: reqIds }, competitionId: input.competitionId, isActive: true, isRequired: true, inputType: "FILE_UPLOAD" },
+      select: { id: true },
+    });
+    if (validRequirements.length !== reqIds.length) throw new AppError("VALIDATION", "Terdapat referensi syarat yang tidak tersedia untuk event ini.");
+    await validateEvidenceKeys(actor.id, input.competitionId, input.requirements);
+  }
 
   const profile = await getProfile(actor.id);
   if (!isProfileComplete(profile)) throw invalidState("Lengkapi profil terlebih dahulu.");
@@ -171,13 +214,146 @@ export async function activateRegistration(tx: Tx, registrationId: string, now =
     where: { id: registrationId, status: { in: ["AWAITING_PAYMENT", "PENDING_REVIEW"] } },
     data: { status: "ACTIVE", activatedAt: now, subjectsLockedAt: now },
   });
-  return res.count === 1;
+  if (res.count !== 1) return false;
+
+  const registration = await tx.registration.findUniqueOrThrow({
+    where: { id: registrationId },
+    select: { id: true, userId: true, registrationType: true },
+  });
+  if (registration.registrationType === "VIP") {
+    await awardPoints(tx, {
+      userId: registration.userId,
+      delta: 2,
+      sourceType: "VIP_REGISTRATION",
+      sourceRef: registration.id,
+      reason: "Pendaftaran VIP berhasil diaktifkan.",
+      idempotencyKey: `vip-registration:${registration.id}`,
+    });
+
+    // Serialize all successful VIP activations so each registration receives
+    // a unique, database-ordered ordinal even when payments settle concurrently.
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(781204, 300)`;
+    const ordinal = await tx.registration.count({
+      where: { registrationType: "VIP", status: "ACTIVE" },
+    });
+    const eligible = ordinal <= VIP_EARLY_BENEFIT_LIMIT;
+    const benefit = await tx.vipEarlyBenefit.create({
+      data: {
+        userId: registration.userId,
+        registrationId: registration.id,
+        ordinal,
+        eligible,
+        grantedAt: eligible ? now : null,
+      },
+    });
+    await writeAudit(tx, {
+      actor: null,
+      action: "VIP.EARLY_BENEFIT_ALLOCATE",
+      entityType: "vip_early_benefits",
+      entityId: benefit.id,
+      after: { registrationId: registration.id, ordinal, eligible },
+    });
+  }
+  return true;
 }
 
 export const reviewSchema = z.discriminatedUnion("decision", [
   z.object({ decision: z.literal("APPROVE"), note: z.string().trim().max(500).optional() }),
   z.object({ decision: z.literal("REJECT"), note: z.string().trim().min(5, "Alasan penolakan minimal 5 karakter").max(500) }),
 ]);
+
+export const evidenceReviewSchema = z.discriminatedUnion("decision", [
+  z.object({ decision: z.literal("APPROVE"), note: z.string().trim().max(500).optional() }),
+  z.object({ decision: z.literal("REJECT"), note: z.string().trim().min(5).max(500) }),
+]);
+
+/** Review one FREE evidence item; activate only after every required item is approved. */
+export async function reviewFreeEvidence(actor: Actor, submissionId: string, raw: unknown) {
+  const input = evidenceReviewSchema.parse(raw);
+  return db.$transaction(async (tx) => {
+    const submission = await tx.registrationRequirementSubmission.findUnique({
+      where: { id: submissionId },
+      include: {
+        registration: { include: { competition: { include: { freeRequirements: { where: { isActive: true, isRequired: true } } } } } },
+        freeRequirement: true,
+      },
+    });
+    if (!submission) throw notFound("Bukti pendaftaran");
+    const reg = submission.registration;
+    if (reg.registrationType !== "FREE" || reg.status !== "PENDING_REVIEW") {
+      throw invalidState("Bukti tidak berada dalam antrean tinjauan.");
+    }
+    if (submission.status !== "SUBMITTED") {
+      throw invalidState("Bukti ini sudah ditinjau. Peserta harus mengirim ulang bukti yang ditolak.");
+    }
+    if (input.decision === "APPROVE" && submission.freeRequirement.inputType === "FILE_UPLOAD") {
+      const count = submission.fileKeys.length || (submission.fileKey ? 1 : 0);
+      if (count < submission.freeRequirement.minFiles) {
+        throw invalidState("Jumlah file bukti belum memenuhi syarat.");
+      }
+    }
+
+    const now = new Date();
+    const approve = input.decision === "APPROVE";
+    const updatedSubmission = await tx.registrationRequirementSubmission.update({
+      where: { id: submissionId },
+      data: {
+        status: approve ? "APPROVED" : "REJECTED",
+        reviewedById: actor.id,
+        reviewedAt: now,
+        reviewNote: input.note,
+      },
+    });
+
+    let allApproved = false;
+    if (approve) {
+      const states = await tx.registrationRequirementSubmission.findMany({
+        where: { registrationId: reg.id, freeRequirement: { isActive: true, isRequired: true } },
+        select: { freeRequirementId: true, status: true, fileKey: true, fileKeys: true, valueText: true, freeRequirement: { select: { inputType: true, minFiles: true } } },
+      });
+      const approvedById = new Map(states.map((item) => [item.freeRequirementId, item]));
+      allApproved = reg.competition.freeRequirements.every((requirement) => {
+        const item = approvedById.get(requirement.id);
+        if (!item || item.status !== "APPROVED") return false;
+        if (item.freeRequirement.inputType !== "FILE_UPLOAD") return Boolean(item.valueText?.trim());
+        const count = item.fileKeys.length || (item.fileKey ? 1 : 0);
+        return count >= requirement.minFiles;
+      });
+      if (allApproved) await activateRegistration(tx, reg.id, now);
+    }
+
+    const nextStatus = approve ? (allApproved ? "ACTIVE" : reg.status) : "REJECTED";
+    const updatedRegistration = await tx.registration.update({
+      where: { id: reg.id },
+      data: {
+        ...(nextStatus === "REJECTED" ? { status: "REJECTED" as const } : {}),
+        ...(allApproved ? { reviewedById: actor.id, reviewNote: input.note } : {}),
+      },
+    });
+    await writeAudit(tx, {
+      actor,
+      action: approve ? "REGISTRATION_EVIDENCE.APPROVE" : "REGISTRATION_EVIDENCE.REJECT",
+      entityType: "registration_requirement_submissions",
+      entityId: submissionId,
+      before: { status: submission.status },
+      after: { status: updatedSubmission.status, registrationStatus: updatedRegistration.status },
+      reason: input.note,
+    });
+
+    if (nextStatus === "ACTIVE" || nextStatus === "REJECTED") {
+      await notify(
+        tx,
+        reg.userId,
+        nextStatus === "ACTIVE" ? "REGISTRATION_ACTIVE" : "REGISTRATION_REJECTED",
+        nextStatus === "ACTIVE"
+          ? `Seluruh bukti Gratis disetujui. Kamu resmi terdaftar di ${reg.competition.name}.`
+          : `Bukti "${submission.freeRequirement.title}" ditolak: ${input.note}. Silakan unggah ulang bukti tersebut.`,
+        { email: true },
+      );
+    }
+    return { submission: updatedSubmission, registration: updatedRegistration };
+  });
+}
 
 /** UI-ADM-04 Review syarat jalur Gratis. */
 export async function reviewFreeRegistration(actor: Actor, registrationId: string, raw: unknown) {
@@ -190,6 +366,23 @@ export async function reviewFreeRegistration(actor: Actor, registrationId: strin
     }
     const now = new Date();
     const approve = input.decision === "APPROVE";
+    if (approve) {
+      const required = await tx.freeRequirement.findMany({
+        where: { competitionId: reg.competitionId, isActive: true, isRequired: true },
+      });
+      const submitted = await tx.registrationRequirementSubmission.findMany({
+        where: { registrationId, freeRequirementId: { in: required.map((item) => item.id) } },
+        include: { freeRequirement: true },
+      });
+      const byRequirement = new Map(submitted.map((item) => [item.freeRequirementId, item]));
+      for (const requirement of required) {
+        const item = byRequirement.get(requirement.id);
+        const complete = item && (requirement.inputType === "FILE_UPLOAD"
+          ? (item.fileKeys.length || (item.fileKey ? 1 : 0)) >= requirement.minFiles
+          : Boolean(item.valueText?.trim()));
+        if (!complete) throw invalidState(`Bukti untuk syarat "${requirement.title}" belum lengkap.`);
+      }
+    }
     await tx.registrationRequirementSubmission.updateMany({
       where: { registrationId },
       data: { status: approve ? "APPROVED" : "REJECTED", reviewedById: actor.id, reviewedAt: now, reviewNote: input.note },
@@ -216,6 +409,19 @@ export async function reviewFreeRegistration(actor: Actor, registrationId: strin
 /** Peserta mengirim ulang syarat setelah ditolak. */
 export async function resubmitRequirements(actor: Actor, registrationId: string, raw: unknown) {
   const requirements = z.array(requirementInput).min(1).parse(raw);
+  const registration = await db.registration.findFirst({
+    where: { id: registrationId, userId: actor.id, registrationType: "FREE" },
+    select: { competitionId: true },
+  });
+  if (!registration) throw notFound("Pendaftaran");
+  const ids = requirements.map((item) => item.freeRequirementId);
+  if (new Set(ids).size !== ids.length) throw new AppError("VALIDATION", "Syarat bukti tidak boleh dikirim ganda.");
+  const validRequirements = await db.freeRequirement.findMany({
+    where: { id: { in: ids }, competitionId: registration.competitionId, isActive: true, isRequired: true, inputType: "FILE_UPLOAD" },
+    select: { id: true },
+  });
+  if (validRequirements.length !== ids.length) throw new AppError("VALIDATION", "Terdapat referensi syarat yang tidak tersedia untuk event ini.");
+  await validateEvidenceKeys(actor.id, registration.competitionId, requirements);
   return db.$transaction(async (tx) => {
     const reg = await tx.registration.findFirst({ where: { id: registrationId, userId: actor.id } });
     if (!reg) throw notFound("Pendaftaran");
