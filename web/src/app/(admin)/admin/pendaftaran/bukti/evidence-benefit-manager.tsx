@@ -86,6 +86,8 @@ export function EvidenceBenefitManager() {
   const [error, setError] = useState("");
   const [selected, setSelected] = useState<EvidenceDetail | null>(null);
   const [decisionNote, setDecisionNote] = useState("");
+  const [decision, setDecision] = useState<"" | "APPROVE" | "REJECT">("");
+  const [reviewSuccess, setReviewSuccess] = useState("");
   const [savingReview, setSavingReview] = useState(false);
   const [vipView, setVipView] = useState<"true" | "false">("true");
   const [vipSearch, setVipSearch] = useState("");
@@ -156,13 +158,19 @@ export function EvidenceBenefitManager() {
       if (!response.ok) throw new Error(body.error?.message ?? "Detail bukti gagal dimuat.");
       setSelected(body.evidence);
       setDecisionNote(body.evidence.reviewNote ?? "");
+      setDecision("");
+      setReviewSuccess("");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Detail bukti gagal dimuat.");
     }
   }, []);
 
-  const review = async (decision: "APPROVE" | "REJECT") => {
+  const review = async () => {
     if (!selected) return;
+    if (!decision) {
+      setError("Pilih hasil verifikasi sebelum mengirim.");
+      return;
+    }
     if (decision === "REJECT" && decisionNote.trim().length < 5) {
       setError("Alasan penolakan minimal 5 karakter.");
       return;
@@ -177,6 +185,7 @@ export function EvidenceBenefitManager() {
       });
       const body = await response.json();
       if (!response.ok) throw new Error(body.error?.message ?? "Keputusan tidak tersimpan.");
+      setReviewSuccess("Hasil verifikasi berhasil disimpan.");
       setSelected(null);
       setRefresh((value) => value + 1);
     } catch (cause) {
@@ -213,6 +222,7 @@ export function EvidenceBenefitManager() {
   return (
     <>
       <PageHeader title="Verifikasi Bukti & Benefit VIP" subtitle="Tinjau bukti peserta Gratis dan kelola benefit 300 akun VIP pertama." showBack={false} />
+      {reviewSuccess && <p role="status" className="rounded-xl bg-success-soft px-3 py-2 text-sm text-success">{reviewSuccess}</p>}
       <div className="flex flex-wrap gap-2" role="tablist" aria-label="Jenis pengelolaan">
         <button type="button" role="tab" aria-selected={tab === "evidence"} onClick={() => setTab("evidence")} className={`min-h-10 rounded-full px-4 text-sm font-semibold ${tab === "evidence" ? "bg-brand-navy text-white" : "border border-line bg-surface text-ink"}`}>Bukti Gratis</button>
         <button type="button" role="tab" aria-selected={tab === "vip"} onClick={() => setTab("vip")} className={`min-h-10 rounded-full px-4 text-sm font-semibold ${tab === "vip" ? "bg-brand-navy text-white" : "border border-line bg-surface text-ink"}`}>Benefit VIP 300</button>
@@ -314,10 +324,8 @@ export function EvidenceBenefitManager() {
         title={selected?.title ?? "Detail bukti"}
         subtitle={selected ? `${selected.registration.fullNameSnapshot} · ${selected.registration.user.email}` : undefined}
         wide
-        footer={selected?.status === "SUBMITTED" ? <>
-          <AdminButton variant="danger" disabled={savingReview} onClick={() => void review("REJECT")}>Tolak bukti</AdminButton>
-          <AdminButton variant="primary" disabled={savingReview} onClick={() => void review("APPROVE")}>Setujui bukti</AdminButton>
-        </> : undefined}
+        centered
+        footer={selected?.status === "SUBMITTED" ? <AdminButton variant="lime" disabled={savingReview || !decision || (decision === "REJECT" && decisionNote.trim().length < 5)} onClick={() => void review()}>{savingReview ? "Mengirim…" : "Submit"}</AdminButton> : undefined}
       >
         {selected && <div className="flex flex-col gap-5">
           <div className="grid gap-2 rounded-2xl bg-canvas p-4 text-sm sm:grid-cols-2">
@@ -332,8 +340,12 @@ export function EvidenceBenefitManager() {
             <div className="grid gap-3 sm:grid-cols-2">{selected.fileIndexes.map((index) => <img key={index} src={`/api/evidences/${selected.id}/file?index=${index}`} alt={`Bukti ${selected.title}, file ${index + 1}`} className="max-h-[420px] w-full rounded-2xl border border-line bg-canvas object-contain" />)}</div>
           </div>
           {selected.status === "SUBMITTED" && <label className="flex flex-col gap-1.5 text-sm font-semibold">Catatan / alasan penolakan
+            <select value={decision} onChange={(event) => setDecision(event.target.value as "" | "APPROVE" | "REJECT")} className={inputClass}>
+              <option value="">Pilih hasil verifikasi</option><option value="APPROVE">Setujui bukti</option><option value="REJECT">Tolak bukti</option>
+            </select>
             <textarea value={decisionNote} onChange={(event) => setDecisionNote(event.target.value)} rows={3} maxLength={500} className="rounded-2xl border border-line bg-surface p-3 text-sm font-normal text-ink outline-none focus:border-brand-blue" placeholder="Wajib diisi jika menolak bukti" />
           </label>}
+          {reviewSuccess && <p role="status" className="rounded-xl bg-success-soft px-3 py-2 text-sm text-success">{reviewSuccess}</p>}
           <div className="flex flex-col gap-2 border-t border-line-soft pt-4">
             <h3 className="text-sm font-semibold">Riwayat bukti dan review</h3>
             {selected.history.length === 0 && <p className="text-sm text-ink-muted">Belum ada riwayat.</p>}

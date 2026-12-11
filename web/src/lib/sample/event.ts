@@ -22,28 +22,34 @@ export const openEvent = {
 /** Syarat jalur Gratis (sama dengan seed free_requirements). minFiles = jumlah bukti minimal. */
 export const freeRequirements = [
   {
-    id: "twibbon",
-    title: "Pasang twibbon Aksara Champion",
-    desc: "Pasang twibbon resmi di Instagram, lalu unggah tangkapan layar postingannya.",
+    id: "follow",
+    title: "Follow Instagram",
+    desc: "Ikuti akun Instagram resmi @aksarachampion, lalu unggah tangkapan layar yang menunjukkan akun sudah diikuti.",
     minFiles: 1,
   },
   {
-    id: "story",
-    title: "Bagikan ke Instagram Story",
-    desc: "Bagikan poster/twibbon ke Instagram Story, lalu unggah tangkapan layar story-nya.",
+    id: "twibbon",
+    title: "Upload Twibbon",
+    desc: "Pasang twibbon resmi pada akun Instagram Anda, lalu unggah tangkapan layar postingannya.",
     minFiles: 1,
   },
   {
     id: "tag",
-    title: "Tag minimal 5 teman di kolom komentar",
-    desc: "Komentar di postingan resmi dengan menandai (tag) minimal 5 teman, lalu unggah tangkapan layarnya.",
+    title: "Komen dan ajak minimal tag 5 teman di komentar",
+    desc: "Tulis komentar pada postingan resmi dan tag minimal 5 teman. Unggah tangkapan layar komentar yang terlihat.",
+    minFiles: 1,
+  },
+  {
+    id: "story",
+    title: "Share poster ke Instagram Story",
+    desc: "Bagikan poster resmi ke Instagram Story, lalu unggah tangkapan layar story yang sudah tayang.",
     minFiles: 1,
   },
   {
     id: "grup",
-    title: "Share ke minimal 5 grup",
-    desc: "Bagikan info lomba ke minimal 5 grup (WhatsApp/Telegram/dll.). Unggah 1 tangkapan layar per grup.",
-    minFiles: 5,
+    title: "Share poster ke 3 grup",
+    desc: "Bagikan poster/informasi lomba ke 3 grup WhatsApp, Telegram, atau lainnya. Unggah satu tangkapan layar untuk setiap grup.",
+    minFiles: 3,
   },
 ];
 

@@ -18,6 +18,7 @@ import {
   VIP_EARLY_BENEFIT_LIMIT,
   VIP_INITIAL_LOYALTY_POINTS,
   VIP_MAX_SUBJECTS,
+  isCurrentFreeEvidenceConfiguration,
 } from "./policies";
 
 const MAX_EVIDENCE_SIZE = 4 * 1024 * 1024;
@@ -114,7 +115,10 @@ export async function register(actor: Actor, raw: unknown) {
   return db.$transaction(async (tx) => {
     const c = await tx.competition.findUnique({
       where: { id: input.competitionId },
-      include: { subjects: { include: { subject: true } }, freeRequirements: { where: { isActive: true } } },
+      include: {
+        subjects: { include: { subject: true } },
+        freeRequirements: { where: { isActive: true, isRequired: true }, orderBy: { sortOrder: "asc" } },
+      },
     });
     if (!c) throw notFound("Event");
     if (!isRegistrationOpen(c)) throw new AppError("WINDOW_CLOSED", "Pendaftaran event ini sedang tidak dibuka.");
@@ -122,6 +126,9 @@ export async function register(actor: Actor, raw: unknown) {
     const isVip = input.registrationType === "VIP";
     if (isVip && !c.vipRegistrationEnabled) throw invalidState("Jalur VIP tidak tersedia untuk event ini.");
     if (!isVip && !c.freeRegistrationEnabled) throw invalidState("Jalur Gratis tidak tersedia untuk event ini.");
+    if (!isVip && !isCurrentFreeEvidenceConfiguration(c.freeRequirements)) {
+      throw invalidState("Persyaratan Gratis event belum dikonfigurasi sesuai aturan terbaru.");
+    }
 
     const max = isVip ? Math.min(c.maxSubjectsVip, VIP_MAX_SUBJECTS) : c.maxSubjectsFree;
     if (subjectIds.length > max) throw new AppError("VALIDATION", `Maksimal ${max} mata pelajaran.`);

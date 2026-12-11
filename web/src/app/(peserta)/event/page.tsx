@@ -58,8 +58,8 @@ export default function EventPage() {
               <div className="flex flex-col gap-1.5 rounded-2xl border border-line p-4">
                 <span className="text-[15px] font-bold">Gratis</span>
                 <span className="text-[13px] leading-normal text-ink-muted">
-                  Syarat: pasang twibbon, story IG, tag minimal 5 teman di komentar, dan share ke
-                  minimal 5 grup. Ditinjau panitia.
+                    Syarat: follow Instagram, unggah twibbon, tag minimal 5 teman di komentar, share poster ke Story,
+                    dan bagikan ke 3 grup. Ditinjau panitia.
                 </span>
               </div>
               <div className="flex flex-col gap-1.5 rounded-2xl border-2 border-brand-blue bg-brand-blue-tint p-[15px]">

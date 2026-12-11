@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   hasRequiredEvidence,
+  FREE_EVIDENCE_RULES,
+  isCurrentFreeEvidenceConfiguration,
   isVipEarlyEligible,
   isVipSubjectSelectionValid,
   nextVipOrdinal,
@@ -34,4 +36,11 @@ test("VIP welcome points are configured as two and required evidence honors file
   assert.equal(hasRequiredEvidence(5, 5), true);
   assert.equal(hasRequiredEvidence(4, 5), false);
   assert.equal(hasRequiredEvidence(0, 1), false);
+});
+
+test("FREE evidence configuration must match the ordered five requirements and file counts", () => {
+  const configured = FREE_EVIDENCE_RULES.map((item, index) => ({ ...item, sortOrder: index + 1 }));
+  assert.equal(isCurrentFreeEvidenceConfiguration(configured), true);
+  assert.equal(isCurrentFreeEvidenceConfiguration([...configured].reverse()), false);
+  assert.equal(isCurrentFreeEvidenceConfiguration(configured.map((item, index) => index === 4 ? { ...item, minFiles: 5 } : item)), false);
 });

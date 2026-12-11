@@ -2,6 +2,22 @@ export const VIP_EARLY_BENEFIT_LIMIT = 300;
 export const VIP_INITIAL_LOYALTY_POINTS = 2;
 export const VIP_MAX_SUBJECTS = 1;
 
+export const FREE_EVIDENCE_RULES = [
+  { title: "Follow Instagram", minFiles: 1 },
+  { title: "Upload Twibbon", minFiles: 1 },
+  { title: "Komen dan ajak minimal tag 5 teman di komentar", minFiles: 1 },
+  { title: "Share poster ke Instagram Story", minFiles: 1 },
+  { title: "Share poster ke 3 grup", minFiles: 3 },
+] as const;
+
+export function isCurrentFreeEvidenceConfiguration(requirements: readonly { title: string; minFiles: number; sortOrder: number }[]) {
+  return requirements.length === FREE_EVIDENCE_RULES.length && requirements.every((item, index) =>
+    item.title === FREE_EVIDENCE_RULES[index].title &&
+    item.sortOrder === index + 1 &&
+    item.minFiles === FREE_EVIDENCE_RULES[index].minFiles,
+  );
+}
+
 export function isVipSubjectSelectionValid(subjectIds: readonly string[]) {
   return subjectIds.length === VIP_MAX_SUBJECTS && new Set(subjectIds).size === subjectIds.length;
 }

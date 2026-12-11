@@ -9,6 +9,7 @@ import { writeAudit } from "./audit";
  * setting (bisa diubah Super Admin), bukan konstanta di kode.
  */
 export const SETTING_DEFAULTS = {
+  "registration.twibbon_url": "",
   "exam.open_before_minutes": 30, // tombol masuk ujian aktif 30 menit sebelum mulai
   "exam.grace_seconds": 30, // DEC-33
   "exam.heartbeat_seconds": 60,
