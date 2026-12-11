@@ -33,7 +33,12 @@ export async function GET(request: NextRequest) {
     const where = {
       ...(filters.status ? { status: filters.status } : {}),
       ...(filters.requirementId ? { freeRequirementId: filters.requirementId } : {}),
-      ...(filters.competitionId ? { registration: { competitionId: filters.competitionId } } : {}),
+      // Bukti dari pendaftaran yang dibatalkan/dibuat ulang sebagai VIP tidak perlu ditinjau lagi.
+      registration: {
+        registrationType: "FREE" as const,
+        status: { not: "CANCELLED" as const },
+        ...(filters.competitionId ? { competitionId: filters.competitionId } : {}),
+      },
       ...(filters.q
         ? {
             OR: [

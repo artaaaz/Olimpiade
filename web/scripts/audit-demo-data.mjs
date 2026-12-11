@@ -53,7 +53,7 @@ try {
   const subjectIds = subjects.map((row) => row.id);
   const submissionIds = registrationIds.length ? (await client.query("SELECT id FROM registration_requirement_submissions WHERE registration_id = ANY($1::uuid[])", [registrationIds])).rows.map((row) => row.id) : [];
   const paymentIds = registrationIds.length ? (await client.query("SELECT id FROM payments WHERE registration_id = ANY($1::uuid[])", [registrationIds])).rows.map((row) => row.id) : [];
-  const sessionIds = userIds.length ? (await client.query("SELECT id FROM exam_sessions WHERE user_id = ANY($1::uuid[]) OR registration_id = ANY($2::uuid[]) OR registration_subject_id = ANY($3::uuid[])", [userIds, registrationIds, subjectIds])).rows.map((row) => row.id) : [];
+  const sessionIds = userIds.length ? (await client.query("SELECT id FROM exam_sessions WHERE user_id = ANY($1::uuid[]) OR registration_subject_id = ANY($2::uuid[])", [userIds, subjectIds])).rows.map((row) => row.id) : [];
   const resultIds = sessionIds.length ? (await client.query("SELECT id FROM exam_results WHERE exam_session_id = ANY($1::uuid[])", [sessionIds])).rows.map((row) => row.id) : [];
   const rankingIds = userIds.length || sessionIds.length || resultIds.length ? (await client.query("SELECT id FROM ranking_results WHERE user_id = ANY($1::uuid[]) OR exam_session_id = ANY($2::uuid[]) OR exam_result_id = ANY($3::uuid[])", [userIds, sessionIds, resultIds])).rows.map((row) => row.id) : [];
 
@@ -82,7 +82,7 @@ try {
   await count("Payments", "payments", "registration_id", registrationIds);
   await count("Payment status history", "payment_status_history", "payment_id", paymentIds);
   await count("Payment webhooks", "payment_webhooks", "payment_id", paymentIds);
-  await count("Exam sessions through registrations", "exam_sessions", "registration_id", registrationIds);
+  await count("Kisi claims", "kisi_claims", "registration_id", registrationIds);
   await count("Exam sessions through subjects", "exam_sessions", "registration_subject_id", subjectIds);
   await count("Exam answers", "exam_answers", "exam_session_id", sessionIds);
   await count("Exam events", "exam_events", "exam_session_id", sessionIds);

@@ -8,7 +8,8 @@ import { reviewFreeRegistration } from "./service";
 
 /**
  * Admin: "Konfirmasi terpilih / Konfirmasi semua" untuk pendaftar Gratis & VIP sekaligus.
- *  - Gratis menunggu tinjauan  → disetujui (status Aktif).
+ *  - Gratis menunggu tinjauan  → bukti yang masih menunggu ikut disetujui, lalu Aktif. Bukti yang
+ *    ditolak / jumlah file kurang → dilewati (perlu ditinjau satu per satu di halaman Bukti).
  *  - VIP menunggu pembayaran   → verifikasi manual tagihannya (wajib alasan + referensi mutasi,
  *    dipakai untuk semua baris VIP) → lunas → Aktif. Tetap lewat jalur resmi markPaid, tercatat di audit.
  * Diproses satu per satu; yang tidak memenuhi syarat dilewati beserta alasannya (tidak menggagalkan yang lain).
@@ -33,10 +34,10 @@ export async function bulkConfirmRegistrations(actor: Actor, raw: unknown): Prom
       registrationType: true,
       status: true,
       payments: {
-        where: { purpose: "REGISTRATION", status: { in: ["PENDING", "PROCESSING", "EXPIRED"] } },
+        // Termasuk yang sudah unggah bukti transfer (PENDING_VERIFICATION / REJECTED).
+        where: { purpose: "REGISTRATION", status: { in: ["PENDING_VERIFICATION", "REJECTED", "PENDING", "PROCESSING", "EXPIRED"] } },
         orderBy: { createdAt: "desc" },
-        take: 1,
-        select: { id: true },
+        select: { id: true, status: true },
       },
     },
   });
@@ -57,11 +58,18 @@ export async function bulkConfirmRegistrations(actor: Actor, raw: unknown): Prom
     }
     try {
       if (r.registrationType === "FREE" && r.status === "PENDING_REVIEW") {
-        await reviewFreeRegistration(actor, id, { decision: "APPROVE", note: input.note || "Dikonfirmasi massal" });
+        await reviewFreeRegistration(
+          actor,
+          id,
+          { decision: "APPROVE", note: input.note || "Dikonfirmasi massal" },
+          { approvePendingEvidence: true },
+        );
       } else if (r.registrationType === "VIP" && r.status === "AWAITING_PAYMENT") {
-        const pay = r.payments[0];
+        // Utamakan tagihan yang buktinya sedang menunggu verifikasi, lalu yang terbaru.
+        const pay = r.payments.find((p) => p.status === "PENDING_VERIFICATION") ?? r.payments[0];
         if (!pay) throw new AppError("INVALID_STATE", "Belum ada tagihan VIP");
-        await verifyManually(actor, pay.id, { reason: `${input.vipReason} (konfirmasi massal)`, bankReference: input.bankReference });
+        const res = await verifyManually(actor, pay.id, { reason: `${input.vipReason} (konfirmasi massal)`, bankReference: input.bankReference });
+        if (!res.ok) throw new AppError("INVALID_STATE", res.anomaly);
       } else {
         throw new AppError("INVALID_STATE", `Status ${r.status} tidak perlu dikonfirmasi`);
       }

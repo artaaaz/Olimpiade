@@ -3,7 +3,16 @@ import { z } from "zod";
 import { getCurrentActor, STAFF_ROLES } from "@/server/auth/session";
 import { db } from "@/server/db";
 
-const VIP_EARLY_LIMIT = 300;
+import { getSetting } from "@/server/lib/settings";
+import { VIP_EARLY_BENEFIT_LIMIT } from "@/server/modules/registrations/policies";
+
+/** Kuota & sisa dihitung dari alokasi benefit yang sebenarnya (setting admin, maks. 300). */
+async function earlyQuota() {
+  const configured = Number(await getSetting("vip.early_benefit_limit"));
+  const quota = Math.min(Number.isInteger(configured) && configured > 0 ? configured : VIP_EARLY_BENEFIT_LIMIT, VIP_EARLY_BENEFIT_LIMIT);
+  const granted = await db.vipEarlyBenefit.count({ where: { eligible: true } });
+  return { quota, remaining: Math.max(0, quota - granted) };
+}
 
 const querySchema = z.object({
   eligible: z.enum(["true", "false"]).default("true"),
@@ -74,8 +83,7 @@ export async function GET(request: NextRequest) {
 
   return Response.json({
     totalVip: activeVipAccounts.length,
-    quota: VIP_EARLY_LIMIT,
-    remaining: Math.max(0, VIP_EARLY_LIMIT - activeVipAccounts.length),
+    ...(await earlyQuota()),
     eligible: filters.eligible === "true",
     total,
     page: filters.page,

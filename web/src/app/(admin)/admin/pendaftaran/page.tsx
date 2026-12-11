@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
+import { requireStaff } from "@/server/auth/session";
 import { PendaftaranClient } from "./pendaftaran-client";
 
 export const metadata: Metadata = { title: "Manajemen Pendaftaran" };
 
 /** UI-ADM-07 — Registration Management (PANITIA, SUPER_ADMIN). Layout (admin) sudah memeriksa login admin. */
-export default function PendaftaranPage() {
+export default async function PendaftaranPage() {
+  await requireStaff();
   return <PendaftaranClient />;
 }

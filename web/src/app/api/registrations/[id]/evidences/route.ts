@@ -1,3 +1,4 @@
+import { jsonSafe } from "@/server/lib/json-safe";
 import { getCurrentActor } from "@/server/auth/session";
 import { errorResponse } from "@/server/lib/errors";
 import { resubmitRequirements } from "@/server/modules/registrations/service";
@@ -23,7 +24,7 @@ export async function PUT(
   try {
     const { id } = await context.params;
     const input = await request.json();
-    return Response.json({ registration: await resubmitRequirements(actor, id, input) });
+    return Response.json(jsonSafe({ registration: await resubmitRequirements(actor, id, input) }));
   } catch (error) {
     return errorResponse(error);
   }

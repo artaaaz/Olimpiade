@@ -181,6 +181,7 @@ export async function register(actor: Actor, raw: unknown) {
     // Pendaftaran yang pernah dibatalkan dipakai ulang (UQ-08: satu per peserta per event).
     let reg;
     if (existing) {
+      await closeOpenPayments(tx, existing.id, "Pendaftaran dibuat ulang");
       await tx.registrationSubject.deleteMany({ where: { registrationId: existing.id } });
       reg = await tx.registration.update({ where: { id: existing.id }, data });
     } else {
@@ -255,7 +256,14 @@ export function vipPriceOf(c: PricedCompetition, subjectCount: number): bigint {
 /** Dipanggil saat pembayaran lunas / syarat disetujui. Wajib di dalam transaksi. */
 export async function activateRegistration(tx: Tx, registrationId: string, now = new Date()) {
   const res = await tx.registration.updateMany({
-    where: { id: registrationId, status: { in: ["AWAITING_PAYMENT", "PENDING_REVIEW"] } },
+    // Hanya pasangan jenis/status yang sah: VIP menunggu bayar, Gratis menunggu tinjauan.
+    where: {
+      id: registrationId,
+      OR: [
+        { registrationType: "VIP", status: "AWAITING_PAYMENT" },
+        { registrationType: "FREE", status: "PENDING_REVIEW" },
+      ],
+    },
     data: { status: "ACTIVE", activatedAt: now, subjectsLockedAt: now },
   });
   if (res.count !== 1) return false;
@@ -277,7 +285,7 @@ export async function activateRegistration(tx: Tx, registrationId: string, now =
 
     // Serialize all successful VIP activations so each registration receives
     // a unique, database-ordered ordinal even when payments settle concurrently.
-    await tx.$queryRaw`SELECT pg_advisory_xact_lock(781204, 300)`;
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(781204, 300)`;
     const existingAccountBenefit = await tx.vipEarlyBenefit.findFirst({
       where: { userId: registration.userId },
       orderBy: { ordinal: "asc" },
@@ -330,6 +338,9 @@ export const evidenceReviewSchema = z.discriminatedUnion("decision", [
 export async function reviewFreeEvidence(actor: Actor, submissionId: string, raw: unknown) {
   const input = evidenceReviewSchema.parse(raw);
   return db.$transaction(async (tx) => {
+    // Kunci pendaftaran pemilik bukti: persetujuan bersamaan harus melihat status satu sama lain,
+    // kalau tidak, bukti terakhir disetujui tapi pendaftaran tidak pernah aktif.
+    await tx.$executeRaw`SELECT 1 FROM registrations WHERE id = (SELECT registration_id FROM registration_requirement_submissions WHERE id = ${submissionId}::uuid) FOR UPDATE`;
     const submission = await tx.registrationRequirementSubmission.findUnique({
       where: { id: submissionId },
       include: {
@@ -425,10 +436,20 @@ export async function reviewFreeEvidence(actor: Actor, submissionId: string, raw
   });
 }
 
-/** UI-ADM-04 Review syarat jalur Gratis. */
-export async function reviewFreeRegistration(actor: Actor, registrationId: string, raw: unknown) {
+/**
+ * UI-ADM-04 Review syarat jalur Gratis.
+ * `approvePendingEvidence` (dipakai "Konfirmasi semua"): bukti berstatus SUBMITTED yang jumlah file-nya
+ * cukup ikut disetujui dalam transaksi yang sama. Bukti yang ditolak/kurang tetap menggagalkan persetujuan.
+ */
+export async function reviewFreeRegistration(
+  actor: Actor,
+  registrationId: string,
+  raw: unknown,
+  opts: { approvePendingEvidence?: boolean } = {},
+) {
   const input = reviewSchema.parse(raw);
   return db.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT 1 FROM registrations WHERE id = ${registrationId}::uuid FOR UPDATE`;
     const reg = await tx.registration.findUnique({ where: { id: registrationId }, include: { competition: true } });
     if (!reg) throw notFound("Pendaftaran");
     if (reg.registrationType !== "FREE" || reg.status !== "PENDING_REVIEW") {
@@ -436,6 +457,34 @@ export async function reviewFreeRegistration(actor: Actor, registrationId: strin
     }
     const now = new Date();
     const approve = input.decision === "APPROVE";
+    if (approve && opts.approvePendingEvidence) {
+      const pending = await tx.registrationRequirementSubmission.findMany({
+        where: { registrationId, status: "SUBMITTED", freeRequirement: { isActive: true, isRequired: true } },
+        include: { freeRequirement: { select: { inputType: true, minFiles: true } } },
+      });
+      for (const submission of pending) {
+        const files = submission.fileKeys.length ? submission.fileKeys : submission.fileKey ? [submission.fileKey] : [];
+        const enough = submission.freeRequirement.inputType === "FILE_UPLOAD"
+          ? files.length >= submission.freeRequirement.minFiles
+          : Boolean(submission.valueText?.trim());
+        if (!enough) continue; // dibiarkan → cek kelengkapan di bawah menolak persetujuan
+        await tx.registrationRequirementSubmission.update({
+          where: { id: submission.id },
+          data: { status: "APPROVED", reviewedById: actor.id, reviewedAt: now, reviewNote: input.note },
+        });
+        await tx.registrationEvidenceHistory.create({
+          data: {
+            submissionId: submission.id,
+            actorUserId: actor.id,
+            action: "APPROVED_WITH_REGISTRATION",
+            previousStatus: submission.status,
+            status: "APPROVED",
+            fileKeys: files,
+            note: input.note,
+          },
+        });
+      }
+    }
     if (approve) {
       const required = await tx.freeRequirement.findMany({
         where: { competitionId: reg.competitionId, isActive: true, isRequired: true },
@@ -450,7 +499,13 @@ export async function reviewFreeRegistration(actor: Actor, registrationId: strin
         const complete = item && item.status === "APPROVED" && (requirement.inputType === "FILE_UPLOAD"
           ? (item.fileKeys.length || (item.fileKey ? 1 : 0)) >= requirement.minFiles
           : Boolean(item.valueText?.trim()));
-        if (!complete) throw invalidState(`Bukti untuk syarat "${requirement.title}" belum disetujui satu per satu.`);
+        if (!complete) {
+          throw invalidState(
+            opts.approvePendingEvidence
+              ? `Bukti "${requirement.title}" ditolak, belum dikirim, atau jumlah file-nya kurang.`
+              : `Bukti untuk syarat "${requirement.title}" belum disetujui satu per satu.`,
+          );
+        }
       }
     }
     if (approve) await activateRegistration(tx, registrationId, now);
@@ -507,9 +562,16 @@ export async function resubmitRequirements(actor: Actor, registrationId: string,
   if (new Set(ids).size !== ids.length) throw new AppError("VALIDATION", "Syarat bukti tidak boleh dikirim ganda.");
   const validRequirements = await db.freeRequirement.findMany({
     where: { id: { in: ids }, competitionId: registration.competitionId, isActive: true, isRequired: true, inputType: "FILE_UPLOAD" },
-    select: { id: true },
+    select: { id: true, title: true, minFiles: true },
   });
   if (validRequirements.length !== ids.length) throw new AppError("VALIDATION", "Terdapat referensi syarat yang tidak tersedia untuk event ini.");
+  const byReq = new Map(validRequirements.map((r) => [r.id, r]));
+  for (const r of requirements) {
+    const req = byReq.get(r.freeRequirementId)!;
+    if (r.fileKeys.length < req.minFiles) {
+      throw new AppError("VALIDATION", `Syarat "${req.title}" belum dipenuhi (minimal ${req.minFiles} bukti).`);
+    }
+  }
   await validateEvidenceKeys(actor.id, registration.competitionId, requirements);
   return db.$transaction(async (tx) => {
     const reg = await tx.registration.findFirst({ where: { id: registrationId, userId: actor.id } });
@@ -539,10 +601,33 @@ export async function resubmitRequirements(actor: Actor, registrationId: string,
         },
       });
     }
+    // Semua bukti yang ditolak wajib diganti; kalau tidak, bukti itu tersangkut REJECTED selamanya.
+    const stillRejected = await tx.registrationRequirementSubmission.count({
+      where: { registrationId, status: "REJECTED", freeRequirement: { isActive: true, isRequired: true } },
+    });
+    if (stillRejected) throw new AppError("VALIDATION", `Masih ada ${stillRejected} bukti ditolak yang belum diunggah ulang.`);
     const updated = await tx.registration.update({ where: { id: registrationId }, data: { status: "PENDING_REVIEW", submittedAt: new Date() } });
     await writeAudit(tx, { actor, action: "REGISTRATION.EVIDENCE_RESUBMIT", entityType: "registrations", entityId: registrationId, before: { status: reg.status }, after: { status: updated.status } });
     return updated;
   });
+}
+
+/**
+ * Tutup semua tagihan yang belum final saat pendaftaran dibatalkan/dipakai ulang, supaya tagihan lama
+ * tidak bisa mengaktifkan pendaftaran baru. Bukti yang sedang diverifikasi panitia tidak boleh
+ * dibatalkan diam-diam (dana mungkin sudah masuk) → tolak.
+ */
+async function closeOpenPayments(tx: Tx, registrationId: string, reason: string) {
+  const reviewing = await tx.payment.findFirst({ where: { registrationId, status: "PENDING_VERIFICATION" }, select: { id: true } });
+  if (reviewing) throw invalidState("Bukti pembayaranmu sedang diverifikasi panitia. Tunggu hasilnya sebelum membatalkan atau mendaftar ulang.");
+  const open = await tx.payment.findMany({
+    where: { registrationId, status: { in: ["PENDING", "PROCESSING", "REJECTED"] } },
+    select: { id: true, status: true },
+  });
+  for (const p of open) {
+    const res = await tx.payment.updateMany({ where: { id: p.id, status: p.status }, data: { status: "CANCELLED", failureReason: reason } });
+    if (res.count) await tx.paymentStatusHistory.create({ data: { paymentId: p.id, previous: p.status, status: "CANCELLED", note: reason } });
+  }
 }
 
 /** Peserta membatalkan pendaftaran yang belum aktif. */
@@ -553,7 +638,7 @@ export async function cancelRegistration(actor: Actor, registrationId: string) {
     if (!["DRAFT", "AWAITING_PAYMENT", "PENDING_REVIEW", "REJECTED"].includes(reg.status)) {
       throw invalidState("Pendaftaran yang sudah aktif tidak bisa dibatalkan (tanpa refund).");
     }
-    await tx.payment.updateMany({ where: { registrationId, status: "PENDING" }, data: { status: "CANCELLED" } });
+    await closeOpenPayments(tx, registrationId, "Pendaftaran dibatalkan peserta");
     await writeAudit(tx, { actor, action: "REGISTRATION.CANCEL", entityType: "registrations", entityId: registrationId, before: { status: reg.status }, after: { status: "CANCELLED" } });
     return tx.registration.update({ where: { id: registrationId }, data: { status: "CANCELLED" } });
   });

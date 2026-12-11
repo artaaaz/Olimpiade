@@ -4,6 +4,8 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { Prisma } from "@/generated/prisma/client";
 import { db } from "@/server/db";
+import { getSetting } from "@/server/lib/settings";
+import { normalizeWhatsapp } from "@/server/modules/profile/service";
 import { DUMMY_HASH, hashPassword, verifyPassword } from "./password";
 import { createSession, destroySession, homeFor } from "./session";
 
@@ -25,7 +27,13 @@ const registerSchema = z.object({
   password: z.string().min(10, "Password minimal 10 karakter.").max(128),
   confirmPassword: z.string(),
   address: z.string().trim().min(5, "Alamat wajib diisi.").max(500),
-  whatsappNumber: z.string().trim().min(8, "Nomor WhatsApp tidak valid.").max(30),
+  // Sama dengan validasi profil: disimpan dalam format +62…
+  whatsappNumber: z
+    .string()
+    .trim()
+    .max(30)
+    .transform(normalizeWhatsapp)
+    .refine((v) => /^\+62\d{8,13}$/.test(v), "Nomor WhatsApp tidak valid (contoh: 0812xxxxxxxx)."),
   schoolName: z.string().trim().min(2, "Nama sekolah wajib diisi.").max(180),
   educationLevelId: z.string().uuid("Pilih jenjang pendidikan."),
   agreePrivacy: z.literal("on", "Persetujuan privasi wajib disetujui."),
@@ -62,7 +70,7 @@ export async function register(_prev: RegisterState, formData: FormData): Promis
             schoolName: data.schoolName,
             educationLevelId: level.id,
             privacyConsentAt: new Date(),
-            privacyPolicyVersion: "2026-01",
+            privacyPolicyVersion: String(await getSetting("privacy.policy_version")),
           },
         },
       },

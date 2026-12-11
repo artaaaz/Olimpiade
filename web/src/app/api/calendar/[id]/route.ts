@@ -30,7 +30,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
       const before = await tx.calendarAgenda.findUnique({ where: { id } });
       if (!before) return null;
       const lockKey = `${input.category}:${input.title.toLowerCase()}:${startAt.toISOString()}:${endAt.toISOString()}`;
-      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 568121))`;
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 568121))`;
       const duplicate = await tx.calendarAgenda.findFirst({ where: { id: { not: id }, title: { equals: input.title, mode: "insensitive" }, category: input.category, startAt, endAt, status: { not: "CANCELLED" } }, select: { id: true } });
       if (duplicate) throw new AppError("CONFLICT", "Agenda serupa pada waktu tersebut sudah ada.");
       const agenda = await tx.calendarAgenda.update({ where: { id }, data: { ...input, startAt, endAt, timezone: "Asia/Jakarta", updatedById: actor.id } });

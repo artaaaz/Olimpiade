@@ -25,7 +25,7 @@ export const SETTING_DEFAULTS = {
   "loyalty.points_per_exam": 10, // DEC-15 (contoh, menunggu keputusan)
   "vip.initial_loyalty_points": 2,
   "vip.early_benefit_limit": 300,
-  "vip.max_subjects": 1,
+  "vip.max_subjects": 10,
 } as const;
 
 export type SettingKey = keyof typeof SETTING_DEFAULTS;

@@ -83,6 +83,8 @@ export async function claimKisi(actor: Actor, raw: unknown) {
   const input = claimKisiSchema.parse(raw);
   const ids = [...new Set(input.competitionSubjectIds)];
   return db.$transaction(async (tx) => {
+    // Kunci baris pendaftaran: dua klaim bersamaan tidak boleh melampaui jatah.
+    await tx.$executeRaw`SELECT 1 FROM registrations WHERE id = ${input.registrationId}::uuid AND user_id = ${actor.id}::uuid FOR UPDATE`;
     const reg = await tx.registration.findFirst({
       where: { id: input.registrationId, userId: actor.id },
       include: { competition: true, subjects: { select: { competitionSubjectId: true } }, kisiClaims: true },
