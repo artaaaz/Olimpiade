@@ -1,11 +1,17 @@
-import { getCurrentUser } from "@/server/auth/session";
+import { randomUUID } from "node:crypto";
+import { db } from "@/server/db";
+import { getSetting } from "@/server/lib/settings";
+import { getCurrentActor } from "@/server/auth/session";
 import { PdfPage, pdfResponse } from "@/server/demo/simple-pdf";
 
 // DEMO: buku panduan event. File resmi disediakan panitia (TBD).
 export async function GET() {
-  if (!(await getCurrentUser())) {
-    return new Response("Silakan masuk terlebih dahulu.", { status: 401 });
-  }
+  const actor = await getCurrentActor();
+  if (!actor) return new Response("Silakan masuk terlebih dahulu.", { status: 401 });
+  if (actor.role !== "PARTICIPANT") return new Response("Dokumen ini hanya untuk peserta.", { status: 403 });
+  const documentVersion = await getSetting("privacy.policy_version");
+  const readSessionId = randomUUID();
+  await db.policyReadSession.create({ data: { id: readSessionId, userId: actor.id, documentVersion, expiresAt: new Date(Date.now() + 30 * 60 * 1000) } });
 
   const p = new PdfPage(595, 842); // A4 portrait
   p.rect(0, 762, 595, 80, "#3A4EFB")
@@ -45,5 +51,8 @@ export async function GET() {
   }
   p.text("Isi final buku panduan ditetapkan oleh panitia.", 40, 60, 10, { color: "#C62828" });
 
-  return pdfResponse(p.toBuffer(), "buku-panduan-aksara-champion-demo.pdf");
+  const response = pdfResponse(p.toBuffer(), "buku-panduan-aksara-champion-demo.pdf", "inline");
+  response.headers.append("Set-Cookie", `ac_policy_read=${readSessionId}; Path=/; HttpOnly; SameSite=Lax; Max-Age=1800${process.env.NODE_ENV === "production" ? "; Secure" : ""}`);
+  response.headers.set("X-Policy-Document-Version", documentVersion);
+  return response;
 }

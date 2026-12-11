@@ -2,15 +2,12 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/server/auth/session";
-import { db } from "@/server/db";
 import { RegisterForm } from "./register-form";
 
 export const metadata: Metadata = { title: "Daftar Peserta" };
 
 export default async function RegisterPage() {
   if (await getCurrentUser()) redirect("/beranda");
-  const levels = await db.educationLevel.findMany({ where: { isActive: true }, orderBy: { sortOrder: "asc" }, select: { id: true, name: true } });
-
   return (
     <main className="relative flex min-h-screen flex-col overflow-hidden bg-brand-navy text-white lg:flex-row">
       <section className="bg-hero-gradient relative flex min-h-[280px] flex-col justify-between gap-8 overflow-hidden px-6 py-8 sm:px-10 lg:min-h-screen lg:w-[46%] lg:p-12">
@@ -28,7 +25,7 @@ export default async function RegisterPage() {
       <section aria-hidden className="hidden flex-1 lg:block" />
       <div className="relative z-10 mx-auto -mt-14 w-[calc(100%-2rem)] max-w-[520px] rounded-[28px] bg-gradient-to-br from-violet-400 via-brand-blue to-brand-lime p-px shadow-[0_24px_80px_rgba(0,0,0,0.42)] lg:absolute lg:left-1/2 lg:top-1/2 lg:my-0 lg:-translate-x-1/2 lg:-translate-y-1/2">
         <div className="max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-[27px] bg-[#171a32]/[0.98] px-6 py-7 backdrop-blur-xl sm:px-8 sm:py-8">
-          <RegisterForm levels={levels} />
+          <RegisterForm />
           <p className="mt-5 text-center text-sm text-white/65">Sudah punya akun? <Link href="/login" className="font-bold text-brand-lime hover:text-white">Masuk</Link></p>
         </div>
       </div>

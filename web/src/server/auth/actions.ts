@@ -6,6 +6,7 @@ import { Prisma } from "@/generated/prisma/client";
 import { db } from "@/server/db";
 import { DUMMY_HASH, hashPassword, verifyPassword } from "./password";
 import { createSession, destroySession, homeFor } from "./session";
+import { getRegistrationLevelOption, getRegistrationLevelUpsertData, registrationLevelCodeSchema } from "@/lib/registration-levels";
 
 export type LoginState = {
   error?: string;
@@ -22,13 +23,23 @@ export type RegisterState = {
 const registerSchema = z.object({
   name: z.string().trim().min(2, "Nama minimal 2 karakter.").max(120),
   email: z.string().trim().toLowerCase().email("Format email tidak valid.").max(254),
-  password: z.string().min(10, "Password minimal 10 karakter.").max(128),
+  password: z.string().min(10, "Password minimal 10 karakter.").max(128)
+    .regex(/[A-Z]/, "Password harus mengandung huruf besar.")
+    .regex(/[a-z]/, "Password harus mengandung huruf kecil.")
+    .regex(/[0-9]/, "Password harus mengandung angka."),
   confirmPassword: z.string(),
   address: z.string().trim().min(5, "Alamat wajib diisi.").max(500),
-  whatsappNumber: z.string().trim().min(8, "Nomor WhatsApp tidak valid.").max(30),
+  whatsappNumber: z.string().trim().min(8, "Nomor HP tidak valid.").max(30)
+    .regex(/^\+?[\d\s().-]+$/, "Nomor HP hanya boleh berisi angka dan tanda +, spasi, kurung, atau hubung.")
+    .refine((value) => value.replace(/\D/g, "").length >= 8, "Nomor HP minimal 8 angka."),
+  placeOfBirth: z.string().trim().min(2, "Tempat lahir wajib diisi.").max(120),
+  birthDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Tanggal lahir wajib dipilih.")
+    .refine((value) => {
+      const date = new Date(`${value}T00:00:00.000Z`);
+      return !Number.isNaN(date.valueOf()) && date.toISOString().slice(0, 10) === value && date < new Date();
+    }, "Tanggal lahir tidak valid."),
   schoolName: z.string().trim().min(2, "Nama sekolah wajib diisi.").max(180),
-  educationLevelId: z.string().uuid("Pilih jenjang pendidikan."),
-  agreePrivacy: z.literal("on", "Persetujuan privasi wajib disetujui."),
+  educationLevelCode: registrationLevelCodeSchema,
 }).refine((data) => data.password === data.confirmPassword, {
   path: ["confirmPassword"],
   message: "Konfirmasi password tidak sama.",
@@ -44,10 +55,11 @@ export async function register(_prev: RegisterState, formData: FormData): Promis
     };
   }
   const data = parsed.data;
-  const level = await db.educationLevel.findFirst({ where: { id: data.educationLevelId, isActive: true }, select: { id: true } });
-  if (!level) return { error: "Jenjang pendidikan tidak tersedia." };
+  const levelChoice = getRegistrationLevelOption(data.educationLevelCode);
+  if (!levelChoice) return { fieldErrors: { educationLevelCode: "Pilih jenjang pendidikan yang tersedia." } };
 
   try {
+    const level = await db.educationLevel.upsert({ ...getRegistrationLevelUpsertData(data.educationLevelCode), select: { id: true } });
     await db.user.create({
       data: {
         email: data.email,
@@ -60,9 +72,9 @@ export async function register(_prev: RegisterState, formData: FormData): Promis
             address: data.address,
             whatsappNumber: data.whatsappNumber,
             schoolName: data.schoolName,
+            placeOfBirth: data.placeOfBirth,
+            birthDate: new Date(`${data.birthDate}T00:00:00.000Z`),
             educationLevelId: level.id,
-            privacyConsentAt: new Date(),
-            privacyPolicyVersion: "2026-01",
           },
         },
       },

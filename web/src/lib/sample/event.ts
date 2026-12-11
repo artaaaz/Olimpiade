@@ -16,7 +16,7 @@ export const openEvent = {
   vipExtra: 10000, // per mapel tambahan (mapel ke-6 dst.)
   maxSubjects: 5, // jalur Gratis
   maxSubjectsVip: 10,
-  guideUrl: "/demo/buku-panduan", // DEMO; file resmi buku panduan: TBD panitia
+  guideUrl: "/event#buku-panduan", // Akses panduan melalui alur Event
 };
 
 /** Syarat jalur Gratis (sama dengan seed free_requirements). minFiles = jumlah bukti minimal. */

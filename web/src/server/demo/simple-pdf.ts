@@ -85,11 +85,11 @@ export class PdfPage {
   }
 }
 
-export function pdfResponse(buf: Buffer, filename: string) {
+export function pdfResponse(buf: Buffer, filename: string, disposition: "inline" | "attachment" = "attachment") {
   return new Response(new Uint8Array(buf), {
     headers: {
       "Content-Type": "application/pdf",
-      "Content-Disposition": `attachment; filename="${filename}"`,
+      "Content-Disposition": `${disposition}; filename="${filename}"`,
       "Cache-Control": "private, no-store",
     },
   });

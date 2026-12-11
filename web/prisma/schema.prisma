@@ -259,6 +259,7 @@ model User {
   updatedAt          DateTime   @updatedAt @map("updated_at") @db.Timestamptz
 
   profile          ParticipantProfile?
+  policyReadSessions PolicyReadSession[]
   sessions         UserSession[]
   authTokens       AuthToken[]
   registrations    Registration[]       @relation("RegistrationOwner")
@@ -337,18 +338,35 @@ model ParticipantProfile {
   address              String
   whatsappNumber       String          @map("whatsapp_number")
   schoolName           String          @map("school_name")
+  placeOfBirth         String?         @map("place_of_birth")
   educationLevelId     String?         @map("education_level_id") @db.Uuid
   educationLevel       EducationLevel? @relation(fields: [educationLevelId], references: [id], onDelete: SetNull)
   grade                String?
   birthDate            DateTime?       @map("birth_date") @db.Date
   guardianName         String?         @map("guardian_name")
   guardianConsentAt    DateTime?       @map("guardian_consent_at") @db.Timestamptz
-  privacyConsentAt     DateTime        @map("privacy_consent_at") @db.Timestamptz
-  privacyPolicyVersion String          @map("privacy_policy_version")
+  privacyConsentAt     DateTime?       @map("privacy_consent_at") @db.Timestamptz
+  privacyPolicyVersion String?         @map("privacy_policy_version")
   createdAt            DateTime        @default(now()) @map("created_at") @db.Timestamptz
   updatedAt            DateTime        @updatedAt @map("updated_at") @db.Timestamptz
 
   @@map("participant_profiles")
+}
+
+model PolicyReadSession {
+  id              String    @id @db.Uuid
+  userId          String?   @map("user_id") @db.Uuid
+  user            User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+  documentVersion String    @map("document_version")
+  openedAt        DateTime  @default(now()) @map("opened_at") @db.Timestamptz
+  completedAt     DateTime? @map("completed_at") @db.Timestamptz
+  consentedAt     DateTime? @map("consented_at") @db.Timestamptz
+  consumedAt      DateTime? @map("consumed_at") @db.Timestamptz
+  expiresAt       DateTime  @map("expires_at") @db.Timestamptz
+
+  @@index([expiresAt])
+  @@index([userId])
+  @@map("policy_read_sessions")
 }
 
 // ------------------------------------------------- M-04 MASTER DATA ---------

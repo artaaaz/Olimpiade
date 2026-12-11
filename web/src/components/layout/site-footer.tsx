@@ -16,9 +16,9 @@ export function SiteFooter() {
         </span>
       </div>
       <nav aria-label="Tautan footer" className="flex flex-wrap gap-x-5 gap-y-1">
-        <a href="/demo/buku-panduan" download className="inline-flex min-h-11 items-center font-semibold hover:text-ink">
-          Buku panduan
-        </a>
+        <Link href="/event" className="inline-flex min-h-11 items-center font-semibold hover:text-ink">
+          Pilih Event
+        </Link>
         <Link href="/kompetisi#panduan" className="inline-flex min-h-11 items-center font-semibold hover:text-ink">
           Aturan ujian
         </Link>
