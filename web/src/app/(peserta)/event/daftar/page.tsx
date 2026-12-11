@@ -2,10 +2,12 @@ import type { Metadata } from "next";
 import { openEvent } from "@/lib/sample/event";
 import { Breadcrumb } from "../steps";
 import { RegistrationWizard } from "./registration-wizard";
+import { getSetting } from "@/server/lib/settings";
 
 export const metadata: Metadata = { title: "Pendaftaran" };
 
-export default function DaftarPage() {
+export default async function DaftarPage() {
+  const twibbonUrl = await getSetting("registration.twibbon_url");
   return (
     <>
       <header className="flex flex-col gap-1">
@@ -21,7 +23,7 @@ export default function DaftarPage() {
         </h1>
       </header>
 
-      <RegistrationWizard />
+      <RegistrationWizard twibbonUrl={twibbonUrl} />
     </>
   );
 }

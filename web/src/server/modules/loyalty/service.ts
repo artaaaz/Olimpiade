@@ -26,7 +26,10 @@ export async function awardPoints(
 ) {
   const existing = await client.loyaltyTransaction.findUnique({ where: { idempotencyKey: input.idempotencyKey } });
   if (existing) return existing;
-  return client.loyaltyTransaction.create({ data: input });
+  // ON CONFLICT DO NOTHING semantics prevent two concurrent activations from
+  // turning the same account-level bonus into a failed transaction.
+  await client.loyaltyTransaction.createMany({ data: [input], skipDuplicates: true });
+  return client.loyaltyTransaction.findUniqueOrThrow({ where: { idempotencyKey: input.idempotencyKey } });
 }
 
 export async function getBalance(userId: string) {

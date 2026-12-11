@@ -146,10 +146,9 @@ try {
   if (!hasSub.length) {
     await client.query(`DELETE FROM free_requirements WHERE competition_id = $1`, [competitionId]);
     const reqs = [
-      ["Pasang twibbon Aksara Champion", "Pasang twibbon resmi di Instagram, lalu unggah tangkapan layar postingannya.", "FILE_UPLOAD", 1],
-      ["Bagikan ke Instagram Story", "Bagikan poster/twibbon ke Instagram Story, lalu unggah tangkapan layar story-nya.", "FILE_UPLOAD", 1],
-      ["Tag minimal 5 teman di kolom komentar", "Komentar di postingan resmi dengan menandai (tag) minimal 5 teman, lalu unggah tangkapan layarnya.", "FILE_UPLOAD", 1],
-      ["Share ke minimal 5 grup", "Bagikan info lomba ke minimal 5 grup (WhatsApp/Telegram/dll.), unggah 1 tangkapan layar per grup.", "FILE_UPLOAD", 5],
+      ["Twibbon Instagram Story", "Unggah screenshot Instagram Story yang menampilkan twibbon resmi Aksara Champion.", "FILE_UPLOAD", 1],
+      ["Tag akun penyelenggara pada postingan", "Unggah screenshot postingan yang menandai akun resmi penyelenggara.", "FILE_UPLOAD", 1],
+      ["Bagikan ke 5 grup", "Unggah satu screenshot untuk setiap grup yang menerima informasi olimpiade.", "FILE_UPLOAD", 5],
     ];
     for (const [i, [title, description, type, minFiles]] of reqs.entries()) {
       await client.query(

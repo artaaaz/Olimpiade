@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { PageHeader } from "@/components/layout/page-header";
 import { requireParticipant } from "@/server/auth/session";
-import { PaymentHistory } from "./payment-history";
+import { LivePaymentHistory } from "./live-payment-history";
 
 export const metadata: Metadata = { title: "Pembayaran" };
 
@@ -18,7 +18,7 @@ export default async function PembayaranPage() {
         subtitle="Cek apakah pembayaranmu sudah berhasil. Status berubah otomatis begitu dana diterima."
         showSearch={false}
       />
-      <PaymentHistory />
+      <LivePaymentHistory />
     </>
   );
 }

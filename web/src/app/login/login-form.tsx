@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { login, type LoginState } from "@/server/auth/actions";
 import { Icon } from "@/components/ui/icon";
 
@@ -17,7 +17,7 @@ export function LoginForm() {
     <form action={formAction} className="flex flex-col gap-6" noValidate>
       <div className="flex flex-col gap-1.5">
         <h2 className="text-2xl font-semibold tracking-tight">Masuk ke akunmu</h2>
-        <p className="text-sm text-ink-muted">
+        <p className="text-sm text-white/65">
           Gunakan email dan password yang terdaftar.
         </p>
       </div>
@@ -48,7 +48,7 @@ export function LoginForm() {
           placeholder="nama@email.com"
           aria-invalid={!!state.fieldErrors?.email}
           aria-describedby={state.fieldErrors?.email ? "email-error" : undefined}
-          className="h-12 w-full bg-transparent text-[15px] outline-none placeholder:text-ink-muted/70"
+        className="h-12 w-full bg-transparent text-[15px] text-white outline-none placeholder:text-white/40"
         />
       </Field>
 
@@ -76,7 +76,7 @@ export function LoginForm() {
           placeholder="Masukkan password"
           aria-invalid={!!state.fieldErrors?.password}
           aria-describedby={state.fieldErrors?.password ? "password-error" : undefined}
-          className="h-12 w-full bg-transparent text-[15px] outline-none placeholder:text-ink-muted/70"
+          className="h-12 w-full bg-transparent text-[15px] text-white outline-none placeholder:text-white/40"
         />
       </Field>
 
@@ -88,7 +88,7 @@ export function LoginForm() {
         <button
           type="button"
           onClick={() => forgotRef.current?.showModal()}
-          className="min-h-11 rounded-lg px-1 font-bold text-brand-blue-deep hover:text-ink"
+          className="min-h-11 rounded-lg px-1 font-bold text-brand-lime hover:text-white"
         >
           Lupa password?
         </button>
@@ -103,9 +103,8 @@ export function LoginForm() {
         {!pending && <Icon name="arrowRight" size={18} className="text-brand-lime" />}
       </button>
 
-      <p className="text-center text-sm text-ink-muted">
-        Belum punya akun?{" "}
-        <span className="font-bold text-ink">Pendaftaran peserta segera dibuka.</span>
+      <p className="text-center text-sm text-white/65">
+        Belum punya akun?{" "}<Link href="/register" className="font-bold text-brand-lime hover:text-white">Daftar sekarang</Link>
       </p>
     </form>
     {/* Dialog di luar form login: form tidak boleh bersarang. */}
@@ -114,18 +113,13 @@ export function LoginForm() {
   );
 }
 
-/**
- * DEMO: dialog lupa password. Setelah email diisi, pengguna diarahkan ke halaman
- * kode verifikasi 6 digit. Produksi: kirim kode OTP ke email (FSD modul Auth);
- * respons sengaja sama walau email tidak terdaftar.
- */
 function ForgotPasswordDialog({
   dialogRef,
 }: {
   dialogRef: React.RefObject<HTMLDialogElement | null>;
 }) {
-  const router = useRouter();
   const [email, setEmail] = useState("");
+  const [message, setMessage] = useState("");
 
   return (
     <dialog
@@ -152,15 +146,12 @@ function ForgotPasswordDialog({
           className="flex flex-col gap-4"
           onSubmit={(e) => {
             e.preventDefault();
-            const value = email.trim();
-            if (!value) return;
-            dialogRef.current?.close();
-            router.push(`/lupa-password/verifikasi?email=${encodeURIComponent(value)}`);
+            if (!email.trim()) return;
+            setMessage("Layanan reset password melalui email belum tersedia. Hubungi panitia untuk bantuan.");
           }}
         >
           <p className="text-sm text-ink-muted">
-            Masukkan email akunmu. Kami akan mengirim kode verifikasi 6 digit untuk membuat
-            password baru.
+            Pemulihan password membutuhkan verifikasi melalui email. Layanan tersebut belum aktif.
           </p>
           <label className="flex flex-col gap-2 text-sm font-bold">
             Email
@@ -173,11 +164,12 @@ function ForgotPasswordDialog({
               className="h-12 rounded-xl border border-line px-3.5 text-[15px] font-normal outline-none focus:border-brand-blue"
             />
           </label>
+          {message && <p role="status" className="text-sm text-ink-muted">{message}</p>}
           <button
             type="submit"
             className="min-h-11 rounded-xl bg-brand-navy text-sm font-bold text-white"
           >
-            Kirim kode verifikasi
+            Minta bantuan reset password
           </button>
         </form>
       </div>
@@ -207,11 +199,11 @@ function Field({
       </label>
       <div
         className={
-          "flex items-center gap-2.5 rounded-xl border bg-surface px-3.5 transition focus-within:border-brand-blue focus-within:ring-3 focus-within:ring-brand-blue/15 " +
-          (error ? "border-danger" : "border-line")
+        "flex items-center gap-2.5 rounded-xl border bg-white/[0.06] px-3.5 text-white transition focus-within:border-brand-blue focus-within:ring-3 focus-within:ring-brand-blue/20 " +
+          (error ? "border-danger" : "border-white/15")
         }
       >
-        <Icon name={icon} size={18} className="flex-none text-ink-muted" />
+        <Icon name={icon} size={18} className="flex-none text-white/50" />
         {children}
         {trailing}
       </div>

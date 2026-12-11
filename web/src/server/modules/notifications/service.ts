@@ -9,6 +9,7 @@ export const TEMPLATES = {
   REGISTRATION_REJECTED: { title: "Syarat pendaftaran ditolak", link: "/event" },
   PAYMENT_PAID: { title: "Pembayaran berhasil — kamu peserta VIP", link: "/kompetisi" },
   PAYMENT_EXPIRED: { title: "Tagihan pembayaran kedaluwarsa", link: "/event" },
+  PAYMENT_REJECTED: { title: "Bukti pembayaran perlu diperbaiki", link: "/pembayaran" },
   EXAM_REMINDER: { title: "Pengingat ujian", link: "/beranda" },
   EXAM_SUBMITTED: { title: "Jawaban berhasil dikirim", link: "/kompetisi" },
   RESULT_PUBLISHED: { title: "Hasil ujian sudah keluar", link: "/hasil" },

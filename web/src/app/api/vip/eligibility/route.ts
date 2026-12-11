@@ -18,8 +18,11 @@ export async function GET() {
     );
   }
 
-  const [totalVip, registrations] = await Promise.all([
-    db.registration.count({ where: { registrationType: "VIP", status: "ACTIVE" } }),
+  const [activeVipAccounts, registrations, benefit] = await Promise.all([
+    db.registration.groupBy({
+      by: ["userId"],
+      where: { registrationType: "VIP", status: "ACTIVE" },
+    }),
     db.registration.findMany({
       where: { userId: actor.id, registrationType: "VIP" },
       orderBy: { createdAt: "desc" },
@@ -29,16 +32,22 @@ export async function GET() {
         activatedAt: true,
         competition: { select: { id: true, name: true } },
         vipEarlyBenefit: {
-          select: { ordinal: true, eligible: true, benefitType: true, grantedAt: true },
+          select: { ordinal: true, eligible: true, benefitType: true, accessStatus: true, grantedAt: true },
         },
       },
+    }),
+    db.vipEarlyBenefit.findFirst({
+      where: { userId: actor.id },
+      orderBy: { ordinal: "asc" },
+      select: { ordinal: true, eligible: true, benefitType: true, accessStatus: true, grantedAt: true },
     }),
   ]);
 
   return Response.json({
-    totalVip,
+    totalVip: activeVipAccounts.length,
     quota: VIP_EARLY_LIMIT,
-    remaining: Math.max(0, VIP_EARLY_LIMIT - totalVip),
+    remaining: Math.max(0, VIP_EARLY_LIMIT - activeVipAccounts.length),
+    benefit,
     registrations,
   });
 }

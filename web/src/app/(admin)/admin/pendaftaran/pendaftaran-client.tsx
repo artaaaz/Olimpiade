@@ -218,6 +218,12 @@ export function PendaftaranClient() {
         <AdminButton icon="download" onClick={() => exportRows(shown, `pendaftaran-${tab.toLowerCase()}`)}>
           Ekspor
         </AdminButton>
+        <Link
+          href="/admin/pendaftaran/bukti"
+          className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full border border-line bg-surface px-4 text-sm font-medium text-ink transition hover:bg-canvas"
+        >
+          <Icon name="image" size={18} /> Bukti & Benefit VIP
+        </Link>
         <AdminButton
           variant="primary"
           icon="eye"

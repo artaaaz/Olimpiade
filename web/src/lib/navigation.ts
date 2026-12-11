@@ -87,6 +87,7 @@ export const adminNavGroups: AdminNavGroup[] = [
     title: "Event & Ujian",
     items: [
       { href: "/admin/event", label: "Event", icon: "calendar", ui: "UI-ADM-06" },
+      { href: "/admin/kalender", label: "Kalender Agenda", icon: "calendar", ui: "UI-ADM-06" },
       { href: "/admin/ujian", label: "Pelaksanaan Ujian", icon: "clock", ui: "UI-ADM-11" },
       { href: "/admin/jenjang", label: "Jenjang", icon: "flag", ui: "UI-ADM-04" },
       { href: "/admin/mapel", label: "Mata Pelajaran", icon: "book", ui: "UI-ADM-05" },
