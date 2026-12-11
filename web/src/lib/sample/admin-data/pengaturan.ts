@@ -38,7 +38,7 @@ export const SETTING_GROUPS: SettingGroup[] = [
     fields: [
       { key: "general.site_name", label: "Nama kompetisi", type: "text", default: "Aksara Champion", hint: "WV-01" },
       { key: "general.contact_email", label: "Email kontak", type: "email", default: "halo@aksarachampions.com" },
-      { key: "general.contact_whatsapp", label: "WhatsApp panitia", type: "text", default: "+62 812-2612-2026" },
+      { key: "general.contact_whatsapp", label: "WhatsApp panitia", type: "text", default: "" },
       { key: "general.instagram", label: "Instagram", type: "text", default: "@aksarachampion" },
       { key: "general.tiktok", label: "TikTok", type: "text", default: "@aksarachampion" },
       {

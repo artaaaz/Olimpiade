@@ -1,3 +1,4 @@
+import { jsonSafe } from "@/server/lib/json-safe";
 import { getCurrentActor, STAFF_ROLES } from "@/server/auth/session";
 import { errorResponse } from "@/server/lib/errors";
 import { reviewFreeEvidence } from "@/server/modules/registrations/service";
@@ -24,7 +25,7 @@ export async function POST(
     const { id } = await context.params;
     const input = await request.json();
     const result = await reviewFreeEvidence(actor, id, input);
-    return Response.json(result);
+    return Response.json(jsonSafe(result));
   } catch (error) {
     return errorResponse(error);
   }

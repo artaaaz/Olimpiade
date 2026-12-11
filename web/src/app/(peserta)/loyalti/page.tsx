@@ -3,10 +3,10 @@ import { PageHeader } from "@/components/layout/page-header";
 import { Icon } from "@/components/ui/icon";
 import { Card, cx } from "@/components/ui/primitives";
 import { formatNumber } from "@/lib/sample-data";
+import { getAdminWhatsAppHref } from "@/lib/admin-whatsapp";
 import CountUp from "@/components/reactbits/CountUp";
 import SpotlightCard from "@/components/reactbits/SpotlightCard";
 import {
-  WHATSAPP_URL,
   loyaltyAroundMe,
   loyaltySummary,
   loyaltyTop,
@@ -29,6 +29,7 @@ function initialsOf(name: string) {
 
 export default async function LoyaltiPage() {
   const user = await requireParticipant();
+  const whatsappHref = getAdminWhatsAppHref();
   const around = loyaltyAroundMe.map((r) =>
     r.isMe ? { ...r, name: `${user.name} (kamu)` } : r,
   );
@@ -130,15 +131,22 @@ export default async function LoyaltiPage() {
               </li>
             ))}
           </ul>
-          <a
-            href={WHATSAPP_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="mt-1 inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-line text-sm font-bold transition hover:bg-canvas"
-          >
-            <Icon name="chat" size={18} />
-            Tanya poin via WhatsApp
-          </a>
+          {whatsappHref ? (
+            <a
+              href={whatsappHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mt-1 inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-line text-sm font-bold transition hover:bg-canvas"
+            >
+              <Icon name="chat" size={18} />
+              Tanya poin via WhatsApp
+            </a>
+          ) : (
+            <span className="mt-1 inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-line px-3 text-sm text-ink-muted" aria-disabled="true">
+              <Icon name="chat" size={18} />
+              Kontak admin belum dikonfigurasi
+            </span>
+          )}
         </Card>
       </section>
     </>

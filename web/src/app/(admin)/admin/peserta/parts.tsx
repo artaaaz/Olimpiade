@@ -167,6 +167,29 @@ function MockShot({ def, file }: { def: RequirementDef; file: string }) {
   );
 }
 
+/** Satu berkas bukti: klik untuk pratinjau tangkapan layar. */
+function FileProof({ def, file }: { def: RequirementDef; file: string }) {
+  const [open, setOpen] = useState(false);
+  return open ? (
+    <div className="flex flex-col gap-2">
+      <MockShot def={def} file={file} />
+      <button type="button" onClick={() => setOpen(false)} className="min-h-11 self-start text-xs font-medium text-ink-muted hover:text-ink">
+        Sembunyikan pratinjau
+      </button>
+    </div>
+  ) : (
+    <button
+      type="button"
+      onClick={() => setOpen(true)}
+      className="flex min-h-11 w-full max-w-[320px] items-center gap-3 rounded-2xl bg-canvas px-4 py-3 text-left text-sm hover:bg-line-soft"
+    >
+      <Icon name="image" size={18} className="text-brand-blue" />
+      <span className="min-w-0 flex-1 truncate">{file}</span>
+      <span className="text-xs font-medium text-brand-blue-deep">Pratinjau</span>
+    </button>
+  );
+}
+
 export function ProofItem({
   def,
   sub,
@@ -178,8 +201,9 @@ export function ProofItem({
   onRetry: () => void;
   onCopy: (text: string) => void;
 }) {
-  const [open, setOpen] = useState(false);
   const filled = !!sub?.value;
+  const files = sub?.files?.length ? sub.files : sub?.value ? [sub.value] : [];
+  const need = def.minFiles ?? 1;
   return (
     <li className="flex flex-col gap-3 rounded-2xl border border-line-soft p-4">
       <div className="flex items-start justify-between gap-3">
@@ -190,9 +214,13 @@ export function ProofItem({
           </span>
           <span className="text-xs leading-relaxed text-ink-muted">{def.description}</span>
         </div>
-        {filled ? (
+        {filled && files.length < need ? (
+          <span className="flex-none rounded-full bg-warning-soft px-2.5 py-1 text-xs font-semibold text-warning">
+            Kurang · {files.length}/{need} bukti
+          </span>
+        ) : filled ? (
           <span className="inline-flex flex-none items-center gap-1 rounded-full bg-success-soft px-2.5 py-1 text-xs font-semibold text-success">
-            <Icon name="check" size={12} /> Terisi
+            <Icon name="check" size={12} /> {need > 1 ? `${files.length}/${need} bukti` : "Terisi"}
           </span>
         ) : (
           <span className="flex-none rounded-full bg-warning-soft px-2.5 py-1 text-xs font-semibold text-warning">Belum diisi</span>
@@ -212,24 +240,9 @@ export function ProofItem({
           </div>
         ) : (
           <div className="flex flex-col gap-2">
-            {open ? (
-              <MockShot def={def} file={sub!.value} />
-            ) : (
-              <button
-                type="button"
-                onClick={() => setOpen(true)}
-                className="flex min-h-11 w-full max-w-[320px] items-center gap-3 rounded-2xl bg-canvas px-4 py-3 text-left text-sm hover:bg-line-soft"
-              >
-                <Icon name="image" size={18} className="text-brand-blue" />
-                <span className="min-w-0 flex-1 truncate">{sub!.value}</span>
-                <span className="text-xs font-medium text-brand-blue-deep">Pratinjau</span>
-              </button>
-            )}
-            {open && (
-              <button type="button" onClick={() => setOpen(false)} className="min-h-11 self-start text-xs font-medium text-ink-muted hover:text-ink">
-                Sembunyikan pratinjau
-              </button>
-            )}
+            {files.map((file) => (
+              <FileProof key={file} def={def} file={file} />
+            ))}
           </div>
         ))}
 

@@ -56,7 +56,7 @@ try {
     counts.push({ category: label, count: result.rows[0].n });
   }
   const registrationIds = userIds.length ? (await client.query("SELECT id FROM registrations WHERE user_id = ANY($1::uuid[])", [userIds])).rows.map((row) => row.id) : [];
-  for (const [label, table, column] of [["Mapel pendaftaran", "registration_subjects", "registration_id"], ["Bukti pendaftaran", "registration_requirement_submissions", "registration_id"], ["Tagihan/pembayaran", "payments", "registration_id"], ["Sesi ujian", "exam_sessions", "registration_id"]]) {
+  for (const [label, table, column] of [["Mapel pendaftaran", "registration_subjects", "registration_id"], ["Bukti pendaftaran", "registration_requirement_submissions", "registration_id"], ["Tagihan/pembayaran", "payments", "registration_id"], ["Klaim kisi-kisi", "kisi_claims", "registration_id"]]) {
     const exists = await client.query("SELECT to_regclass($1) AS name", [`public.${table}`]);
     if (!exists.rows[0].name || !registrationIds.length) { counts.push({ category: label, count: 0 }); continue; }
     const result = await client.query(`SELECT count(*)::int AS n FROM public."${table}" WHERE "${column}" = ANY($1::uuid[])`, [registrationIds]);
@@ -120,6 +120,7 @@ try {
         await deleteClient.query(`DELETE FROM payment_webhooks WHERE payment_id IN (SELECT id FROM payments WHERE registration_id IN (SELECT id FROM _demo_registrations))`);
         await deleteClient.query(`DELETE FROM payment_status_history WHERE payment_id IN (SELECT id FROM payments WHERE registration_id IN (SELECT id FROM _demo_registrations))`);
         await deleteClient.query(`DELETE FROM payments WHERE registration_id IN (SELECT id FROM _demo_registrations)`);
+        await deleteClient.query(`DELETE FROM kisi_claims WHERE registration_id IN (SELECT id FROM _demo_registrations)`);
         await deleteClient.query(`DELETE FROM registrations WHERE id IN (SELECT id FROM _demo_registrations)`);
         await deleteClient.query(`DELETE FROM loyalty_transactions WHERE user_id IN (SELECT id FROM _demo_users)`);
         await deleteClient.query(`DELETE FROM participant_profiles WHERE user_id IN (SELECT id FROM _demo_users)`);

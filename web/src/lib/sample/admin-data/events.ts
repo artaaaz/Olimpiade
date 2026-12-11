@@ -47,6 +47,11 @@ export type AdminEvent = {
   vipIncluded: number;
   /** Biaya per mapel tambahan (Rp). */
   vipExtra: number;
+  /** Sub-event kisi-kisi gratis: kuota N pendaftar pertama, jatah VIP & Gratis, yang sudah dapat. */
+  kisiQuota: number;
+  kisiVip: number;
+  kisiFree: number;
+  kisiGranted: number;
   maxFree: number;
   maxVip: number;
   freeMode: FreeMode;
@@ -220,6 +225,10 @@ export const adminEvents: AdminEvent[] = [
     vipPrice: 30000,
     vipIncluded: 5,
     vipExtra: 10000,
+    kisiQuota: 300,
+    kisiVip: 2,
+    kisiFree: 1,
+    kisiGranted: 300,
     maxFree: 5,
     maxVip: 10,
     freeMode: "REVIEW",
@@ -248,6 +257,10 @@ export const adminEvents: AdminEvent[] = [
     vipPrice: 0,
     vipIncluded: 5,
     vipExtra: 0,
+    kisiQuota: 300,
+    kisiVip: 2,
+    kisiFree: 1,
+    kisiGranted: 147,
     maxFree: 2,
     maxVip: 2,
     freeMode: "AUTO_APPROVE",
@@ -272,6 +285,10 @@ export const adminEvents: AdminEvent[] = [
     vipPrice: 30000,
     vipIncluded: 5,
     vipExtra: 10000,
+    kisiQuota: 300,
+    kisiVip: 2,
+    kisiFree: 1,
+    kisiGranted: 0,
     maxFree: 5,
     maxVip: 10,
     freeMode: "REVIEW",
@@ -299,6 +316,10 @@ export const adminEvents: AdminEvent[] = [
     vipPrice: 25000,
     vipIncluded: 5,
     vipExtra: 10000,
+    kisiQuota: 300,
+    kisiVip: 2,
+    kisiFree: 1,
+    kisiGranted: 0,
     maxFree: 3,
     maxVip: 10,
     freeMode: "AUTO_APPROVE",
@@ -323,6 +344,10 @@ export const adminEvents: AdminEvent[] = [
     vipPrice: 30000,
     vipIncluded: 5,
     vipExtra: 10000,
+    kisiQuota: 300,
+    kisiVip: 2,
+    kisiFree: 1,
+    kisiGranted: 300,
     maxFree: 5,
     maxVip: 10,
     freeMode: "REVIEW",
@@ -351,6 +376,10 @@ export const adminEvents: AdminEvent[] = [
     vipPrice: 30000,
     vipIncluded: 5,
     vipExtra: 10000,
+    kisiQuota: 300,
+    kisiVip: 2,
+    kisiFree: 1,
+    kisiGranted: 300,
     maxFree: 5,
     maxVip: 10,
     freeMode: "REVIEW",
@@ -379,6 +408,10 @@ export const adminEvents: AdminEvent[] = [
     vipPrice: 30000,
     vipIncluded: 5,
     vipExtra: 10000,
+    kisiQuota: 300,
+    kisiVip: 2,
+    kisiFree: 1,
+    kisiGranted: 300,
     maxFree: 5,
     maxVip: 10,
     freeMode: "AUTO_APPROVE",

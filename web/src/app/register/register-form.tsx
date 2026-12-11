@@ -27,15 +27,14 @@ export function RegisterForm() {
         <p className="text-sm text-white/65">Lengkapi data agar dapat mendaftar Olimpiade.</p>
       </div>
       {state.error && <p role="alert" className="rounded-xl border border-danger/40 bg-danger/15 px-3.5 py-3 text-sm text-red-200">{state.error}</p>}
-      {state.success && <p role="status" className="rounded-xl border border-success/40 bg-success/15 px-3.5 py-3 text-sm text-green-200">{state.success} <Link href="/login" className="font-bold underline">Masuk</Link></p>}
       <Field label="Email" name="email" type="email" error={state.fieldErrors?.email} autoComplete="email" />
       <Field label="Nama Lengkap" name="name" error={state.fieldErrors?.name} autoComplete="name" />
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="flex flex-col gap-4">
-          
+          <Field label="Tempat Lahir" name="placeOfBirth" error={state.fieldErrors?.placeOfBirth} autoComplete="address-level2" />
           <Field label="Tanggal Lahir" name="birthDate" type="date" error={state.fieldErrors?.birthDate} />
         </div>
-        <Field label="Nomor HP / WhatsApp" name="whatsappNumber" type="tel" error={state.fieldErrors?.whatsappNumber} autoComplete="tel" inputMode="tel" pattern="\\+?[0-9\\s().-]{8,30}" />
+        <Field label="Nomor HP / WhatsApp" name="whatsappNumber" type="tel" error={state.fieldErrors?.whatsappNumber} autoComplete="tel" inputMode="tel" pattern="[+]?[0-9 ().-]{8,30}" />
       </div>
       <label className="flex flex-col gap-1.5 text-sm font-semibold">Alamat
         <textarea name="address" required autoComplete="street-address" aria-invalid={!!state.fieldErrors?.address} className="min-h-24 w-full rounded-xl border border-white/15 bg-white/[0.06] px-3.5 py-3 text-sm text-white outline-none placeholder:text-white/40 focus:border-brand-blue focus:ring-3 focus:ring-brand-blue/20" />
@@ -61,9 +60,18 @@ export function RegisterForm() {
       </ul>
       <PasswordField label="Ulangi Password" name="confirmPassword" value={confirmPassword} onChange={setConfirmPassword} visible={showConfirm} onToggle={() => setShowConfirm((v) => !v)} error={state.fieldErrors?.confirmPassword} />
       {confirmPassword && <p className={`-mt-3 text-xs ${password === confirmPassword ? "text-green-300" : "text-red-200"}`} aria-live="polite">{password === confirmPassword ? "Password cocok." : "Password belum sama."}</p>}
-      <button type="submit" disabled={pending} className="mt-1 inline-flex min-h-12 items-center justify-center rounded-xl bg-brand-lime px-5 text-sm font-bold text-brand-navy transition hover:brightness-105 disabled:opacity-60">
+      <button type="submit" disabled={pending || !!state.success} className="mt-1 inline-flex min-h-12 items-center justify-center rounded-xl bg-brand-lime px-5 text-sm font-bold text-brand-navy transition hover:brightness-105 disabled:opacity-60">
         {pending ? "Membuat akun…" : "Buat akun"}
       </button>
+      {state.success && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" role="presentation">
+          <section role="dialog" aria-modal="true" aria-labelledby="register-success-title" className="w-full max-w-md rounded-3xl border border-white/15 bg-[#171a32] p-7 text-center text-white shadow-2xl">
+            <h3 id="register-success-title" className="text-2xl font-bold text-brand-lime">Registrasi Berhasil!</h3>
+            <p className="mt-3 text-sm leading-relaxed text-white/80">Selamat! Akun kamu berhasil dibuat. Silakan login untuk melanjutkan ke Aksara Champion.</p>
+            <Link href="/login" className="mt-6 inline-flex min-h-12 w-full items-center justify-center rounded-xl bg-brand-lime px-5 text-sm font-bold text-brand-navy transition hover:brightness-105">Login Sekarang</Link>
+          </section>
+        </div>
+      )}
     </form>
   );
 }

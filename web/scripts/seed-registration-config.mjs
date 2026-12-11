@@ -66,7 +66,7 @@ const specs = [
 const config = [
   ["vip.initial_loyalty_points", JSON.stringify(2), "Bonus loyalti awal VIP; diberikan satu kali per akun."],
   ["vip.early_benefit_limit", JSON.stringify(300), "Jumlah akun VIP pertama yang memperoleh benefit materi."],
-  ["vip.max_subjects", JSON.stringify(1), "Jumlah maksimal mata pelajaran pada pendaftaran VIP."],
+  ["vip.max_subjects", JSON.stringify(10), "Jumlah maksimal mata pelajaran pada pendaftaran VIP (5 termasuk harga, +Rp10.000/mapel)."],
 ];
 
 const client = new pg.Client({ connectionString: process.env.DATABASE_URL });

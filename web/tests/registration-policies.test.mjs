@@ -5,17 +5,21 @@ import {
   FREE_EVIDENCE_RULES,
   isCurrentFreeEvidenceConfiguration,
   isVipEarlyEligible,
-  isVipSubjectSelectionValid,
   nextVipOrdinal,
   VIP_EARLY_BENEFIT_LIMIT,
   VIP_INITIAL_LOYALTY_POINTS,
 } from "../src/server/modules/registrations/policies.ts";
+import { vipAddonPrice, vipTotal } from "../src/lib/pricing.ts";
 
-test("VIP must have exactly one distinct subject", () => {
-  assert.equal(isVipSubjectSelectionValid(["math"]), true);
-  assert.equal(isVipSubjectSelectionValid([]), false);
-  assert.equal(isVipSubjectSelectionValid(["math", "physics"]), false);
-  assert.equal(isVipSubjectSelectionValid(["math", "math"]), false);
+test("VIP includes 5 subjects and each extra subject costs Rp10.000", () => {
+  const pricing = { vipPrice: 30000, vipIncludedSubjects: 5, vipExtraSubjectPrice: 10000 };
+  assert.equal(vipTotal(1, pricing), 30000);
+  assert.equal(vipTotal(5, pricing), 30000);
+  assert.equal(vipTotal(6, pricing), 40000);
+  assert.equal(vipTotal(10, pricing), 80000);
+  assert.equal(vipAddonPrice(5, 1, pricing), 10000);
+  assert.equal(vipAddonPrice(3, 2, pricing), 0);
+  assert.equal(vipAddonPrice(4, 3, pricing), 20000);
 });
 
 test("the VIP early benefit is limited to ordinals 1 through 300", () => {

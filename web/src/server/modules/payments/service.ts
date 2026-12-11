@@ -7,7 +7,9 @@ import { writeAudit } from "@/server/lib/audit";
 import { invoiceNumber, paymentReference } from "@/server/lib/codes";
 import { AppError, invalidState, notFound } from "@/server/lib/errors";
 import { notify } from "@/server/modules/notifications/service";
-import { activateRegistration } from "@/server/modules/registrations/service";
+import { vipAddonPrice } from "@/lib/pricing";
+import { isRegistrationOpen } from "@/server/modules/competitions/service";
+import { activateRegistration, pricingOf } from "@/server/modules/registrations/service";
 import { getProvider } from "./provider";
 import { canReviewUploadedProof, isAllowedPaymentTransition } from "./policies";
 
@@ -20,7 +22,7 @@ import { canReviewUploadedProof, isAllowedPaymentTransition } from "./policies";
  */
 
 const OPEN: PaymentStatus[] = ["PENDING", "PROCESSING"];
-const REUSABLE: PaymentStatus[] = [...OPEN, "PENDING_VERIFICATION"];
+const REUSABLE: PaymentStatus[] = [...OPEN, "PENDING_VERIFICATION", "REJECTED"];
 
 /** Buat (atau pakai ulang) tagihan QRIS untuk pendaftaran VIP. Idempoten per idempotencyKey. */
 export async function createPayment(actor: Actor, registrationId: string, idempotencyKey: string) {
@@ -39,14 +41,15 @@ export async function createPayment(actor: Actor, registrationId: string, idempo
   const provider = getProvider();
   const expiresAt = new Date(now.getTime() + reg.competition.paymentExpiryMinutes * 60_000);
   const result = await db.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${registrationId}, 907114))`;
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${registrationId}, 907114))`;
     const same = await tx.payment.findUnique({ where: { idempotencyKey } });
     if (same) {
       if (same.registrationId !== registrationId) throw new AppError("CONFLICT", "Idempotency key sudah dipakai.");
       return { payment: same, created: false };
     }
+    // Bukti yang sedang diverifikasi panitia tetap dipakai walau lewat batas waktu (cegah bayar dua kali).
     const open = await tx.payment.findFirst({
-      where: { registrationId, purpose: "REGISTRATION", status: { in: REUSABLE }, expiresAt: { gt: now } },
+      where: { registrationId, purpose: "REGISTRATION", OR: [{ status: "PENDING_VERIFICATION" }, { status: { in: REUSABLE }, expiresAt: { gt: now } }] },
       orderBy: { createdAt: "desc" },
     });
     if (open) return { payment: open, created: false };
@@ -88,18 +91,116 @@ export const subjectAddonSchema = z.object({
   idempotencyKey: z.string().regex(/^[\w-]{8,100}$/, "Idempotency key tidak valid."),
 });
 
-/** VIP now locks its single subject at registration; legacy add-on requests are rejected. */
+/**
+ * Tambah mapel setelah pendaftaran aktif (VIP maupun Gratis). Biaya = selisih harga
+ * (lib/pricing → vipAddonPrice): selama masih di dalam kuota "termasuk" (5 mapel) langsung aktif
+ * tanpa biaya; di atasnya +Rp10.000/mapel lewat tagihan QRIS dan mapel aktif otomatis saat lunas.
+ * Hanya selama pendaftaran event masih dibuka.
+ */
 export async function requestSubjectAddon(actor: Actor, raw: unknown) {
   const input = subjectAddonSchema.parse(raw);
-  const registration = await db.registration.findFirst({
-    where: { id: input.registrationId, userId: actor.id },
-    select: { registrationType: true, status: true },
-  });
-  if (!registration) throw notFound("Pendaftaran");
-  if (registration.registrationType !== "VIP" || registration.status !== "ACTIVE") {
-    throw invalidState("Tambah mapel hanya untuk peserta VIP yang sudah aktif.");
+  const ids = [...new Set(input.competitionSubjectIds)].sort();
+
+  const same = await db.payment.findUnique({ where: { idempotencyKey: input.idempotencyKey } });
+  if (same) {
+    if (same.registrationId !== input.registrationId) throw new AppError("CONFLICT", "Idempotency key sudah dipakai.");
+    return { added: false as const, payment: same };
   }
-  throw new AppError("VALIDATION", "VIP hanya boleh memilih satu mata pelajaran saat pendaftaran.");
+
+  const result = await db.$transaction(async (tx) => {
+    // Satu permintaan tambah mapel per pendaftaran dalam satu waktu (kunci sama dengan markPaid).
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${input.registrationId}, 781001))`;
+    const same = await tx.payment.findUnique({ where: { idempotencyKey: input.idempotencyKey } });
+    if (same) {
+      if (same.registrationId !== input.registrationId) throw new AppError("CONFLICT", "Idempotency key sudah dipakai.");
+      return { added: false as const, payment: same, reused: true };
+    }
+    const reg = await tx.registration.findFirst({
+      where: { id: input.registrationId, userId: actor.id },
+      include: {
+        competition: { include: { subjects: { include: { subject: true } } } },
+        subjects: { select: { competitionSubjectId: true } },
+        user: { select: { email: true } },
+      },
+    });
+    if (!reg) throw notFound("Pendaftaran");
+    const c = reg.competition;
+    if (reg.status !== "ACTIVE") throw invalidState("Tambah mapel bisa dilakukan setelah pendaftaranmu aktif.");
+    if (!isRegistrationOpen(c)) throw new AppError("WINDOW_CLOSED", "Tambah mapel hanya bisa selama pendaftaran event dibuka.");
+
+    const owned = new Set(reg.subjects.map((s) => s.competitionSubjectId));
+    const byId = new Map(c.subjects.map((s) => [s.id, s]));
+    for (const id of ids) {
+      const cs = byId.get(id);
+      if (!cs) throw new AppError("VALIDATION", "Mata pelajaran tidak tersedia di event ini.");
+      if (cs.subject.educationLevelId !== reg.educationLevelId) throw new AppError("VALIDATION", `${cs.subject.name} tidak sesuai jenjangmu.`);
+      if (owned.has(id)) throw new AppError("CONFLICT", `${cs.subject.name} sudah ada di pendaftaranmu.`);
+    }
+    if (owned.size + ids.length > c.maxSubjectsVip) {
+      throw new AppError("VALIDATION", `Maksimal ${c.maxSubjectsVip} mapel. Kamu sudah punya ${owned.size}.`);
+    }
+
+    const amount = BigInt(vipAddonPrice(owned.size, ids.length, pricingOf(c, reg.registrationType)));
+    const names = ids.map((id) => byId.get(id)!.subject.name).join(", ");
+
+    // Masih dalam kuota mapel yang termasuk harga VIP → langsung ditambahkan tanpa tagihan.
+    if (amount === BigInt(0)) {
+      await cancelOpenAddons(tx, reg.id, "Dibatalkan: mapel ditambahkan lewat kuota gratis, harga tagihan lama tidak berlaku");
+      await tx.registrationSubject.createMany({
+        data: ids.map((competitionSubjectId) => ({ registrationId: reg.id, competitionSubjectId })),
+        skipDuplicates: true,
+      });
+      await writeAudit(tx, { actor, action: "REGISTRATION.ADD_SUBJECTS", entityType: "registrations", entityId: reg.id, after: { added: ids, amount: 0 } });
+      await notify(tx, actor.id, "REGISTRATION_ACTIVE", `Mapel ${names} sudah ditambahkan ke pendaftaranmu.`);
+      return { added: true as const, payment: null, reg };
+    }
+
+    // Tagihan tambah mapel yang masih terbuka: pilihan sama → pakai ulang, beda → batalkan yang lama.
+    const now = new Date();
+    // Tagihan yang buktinya sedang/akan ditinjau admin tidak bisa dibatalkan → jangan buat tagihan baru
+    // (cegah bayar dua kali untuk mapel yang sama).
+    const underReview = await tx.payment.findFirst({
+      where: {
+        registrationId: reg.id,
+        purpose: "SUBJECT_ADDON",
+        OR: [{ status: "PENDING_VERIFICATION" }, { status: "REJECTED", expiresAt: { gt: now } }],
+      },
+      select: { status: true },
+    });
+    if (underReview) {
+      throw invalidState(
+        underReview.status === "PENDING_VERIFICATION"
+          ? "Bukti pembayaran tambah mapel sebelumnya masih diverifikasi panitia. Tunggu hasilnya dulu."
+          : "Bukti pembayaran tambah mapel sebelumnya ditolak. Perbaiki buktinya di menu Pembayaran dulu.",
+      );
+    }
+    const openAddons = await tx.payment.findMany({
+      where: { registrationId: reg.id, purpose: "SUBJECT_ADDON", status: { in: OPEN }, expiresAt: { gt: now } },
+    });
+    const reuse = openAddons.find((p) => [...p.addonSubjectIds].sort().join() === ids.join() && p.amount === amount);
+    if (reuse) return { added: false as const, payment: reuse, reg, reused: true };
+    if (openAddons.length) await cancelOpenAddons(tx, reg.id, "Diganti tagihan tambah mapel yang baru");
+
+    const payment = await tx.payment.create({
+      data: {
+        registrationId: reg.id,
+        purpose: "SUBJECT_ADDON",
+        addonSubjectIds: ids,
+        reference: paymentReference(),
+        invoiceNumber: invoiceNumber(),
+        provider: getProvider().code,
+        amount,
+        expiresAt: new Date(now.getTime() + c.paymentExpiryMinutes * 60_000),
+        idempotencyKey: input.idempotencyKey,
+      },
+    });
+    await writeAudit(tx, { actor, action: "PAYMENT.ADDON_CREATE", entityType: "payments", entityId: payment.id, after: { subjects: ids, amount } });
+    return { added: false as const, payment, reg };
+  });
+
+  if (!result.payment || !("reg" in result) || !result.reg || ("reused" in result && result.reused)) return { added: result.added, payment: result.payment };
+  const payment = await issueCharge(result.payment, { name: result.reg.fullNameSnapshot, email: result.reg.user.email });
+  return { added: false as const, payment };
 }
 
 /**
@@ -113,7 +214,7 @@ async function markPaid(
 ) {
   let p = await tx.payment.findUnique({ where: { id: paymentId }, include: { registration: { include: { competition: true } } } });
   if (!p) throw notFound("Pembayaran");
-  await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${p.registrationId}, 781001))`;
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${p.registrationId}, 781001))`;
   p = await tx.payment.findUnique({ where: { id: paymentId }, include: { registration: { include: { competition: true } } } });
   if (!p) throw notFound("Pembayaran");
   if (p.status === "PAID") return false;
@@ -146,12 +247,18 @@ async function markPaid(
   });
   if (transitioned.count !== 1) return false;
   await tx.paymentStatusHistory.create({ data: { paymentId: p.id, actorUserId: opts.verifiedBy?.id, previous: p.status, status: "PAID", method: opts.method, note: opts.reason } });
-  const activated = await activateRegistration(tx, p.registrationId, opts.paidAt);
+  // Tagihan harus milik pendaftaran VIP dengan harga yang sama (pendaftaran bisa dibuat ulang dengan mapel lain).
+  const priceMatches = p.registration.registrationType === "VIP" && p.amount === p.registration.priceAmount;
+  const activated = priceMatches ? await activateRegistration(tx, p.registrationId, opts.paidAt) : false;
   if (!activated) {
     // Mis. pendaftaran sudah dibatalkan peserta sebelum dana masuk → panitia tindak lanjuti (refund/aktivasi).
     await tx.payment.update({
       where: { id: p.id },
-      data: { failureReason: `ANOMALI: dana diterima tapi pendaftaran berstatus ${p.registration.status}` },
+      data: {
+        failureReason: priceMatches
+          ? `ANOMALI: dana diterima tapi pendaftaran berstatus ${p.registration.status}`
+          : `ANOMALI: tagihan tidak cocok dengan pendaftaran saat ini (${p.registration.registrationType}, Rp${p.registration.priceAmount}), perlu ditinjau`,
+      },
     });
   }
   await writeAudit(tx, {
@@ -168,6 +275,18 @@ async function markPaid(
 }
 
 type MarkPaidOpts = Parameters<typeof markPaid>[2];
+
+/** Batalkan tagihan tambah mapel yang masih terbuka (dengan riwayat status). */
+async function cancelOpenAddons(tx: Tx, registrationId: string, reason: string) {
+  const open = await tx.payment.findMany({
+    where: { registrationId, purpose: "SUBJECT_ADDON", status: { in: OPEN } },
+    select: { id: true, status: true },
+  });
+  for (const p of open) {
+    const res = await tx.payment.updateMany({ where: { id: p.id, status: p.status }, data: { status: "CANCELLED", failureReason: reason } });
+    if (res.count) await tx.paymentStatusHistory.create({ data: { paymentId: p.id, previous: p.status, status: "CANCELLED", note: reason } });
+  }
+}
 
 /** Lunas untuk tagihan tambah mapel → mapel baru ditambahkan ke pendaftaran. */
 async function markAddonPaid(
@@ -199,7 +318,12 @@ async function markAddonPaid(
   let anomaly: string | null = null;
   if (reg.status !== "ACTIVE") anomaly = `dana diterima tapi pendaftaran berstatus ${reg.status}`;
   else if (toAdd.length === 0) anomaly = "mapel sudah terdaftar semua (pembayaran ganda), perlu refund";
-  else if (have.size + toAdd.length > 1) anomaly = "tagihan lama melampaui batas satu mapel VIP, perlu ditinjau/refund";
+  else if (have.size + toAdd.length > reg.competition.maxSubjectsVip) anomaly = `melampaui batas ${reg.competition.maxSubjectsVip} mapel, perlu ditinjau/refund`;
+  else {
+    // Harga dihitung ulang terhadap jumlah mapel saat ini: tagihan lama bisa jadi kurang/lebih bayar.
+    const due = BigInt(vipAddonPrice(have.size, toAdd.length, pricingOf(reg.competition, reg.registrationType)));
+    if (due !== p.amount) anomaly = `nominal tagihan (${p.amount}) tidak sesuai harga saat ini (${due}), perlu ditinjau`;
+  }
 
   if (anomaly) {
     await tx.payment.update({ where: { id: p.id }, data: { failureReason: `ANOMALI: ${anomaly}` } });
@@ -250,10 +374,15 @@ export async function handleWebhook(providerCode: string, headers: Headers, rawB
       data: { provider: provider.code, providerEventId: parsed.eventId, headers: safeHeaders, payload, signatureValid: parsed.signatureValid },
     });
   } catch (err) {
-    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
-      return { status: "IGNORED_DUPLICATE" as const };
-    }
-    throw err;
+    if (!(err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002")) throw err;
+    // Event yang sama dikirim ulang: abaikan hanya bila percobaan sebelumnya sudah tuntas.
+    // Percobaan yang gagal/terputus (RECEIVED, ERROR, INVALID) diproses ulang dengan data terbaru.
+    const prev = await db.paymentWebhook.findFirst({ where: { provider: provider.code, providerEventId: parsed.eventId } });
+    if (!prev || prev.processingStatus === "PROCESSED") return { status: "IGNORED_DUPLICATE" as const };
+    log = await db.paymentWebhook.update({
+      where: { id: prev.id },
+      data: { headers: safeHeaders, payload, signatureValid: parsed.signatureValid, processingStatus: "RECEIVED", errorMessage: null, processedAt: null },
+    });
   }
 
   const finish = (processingStatus: "PROCESSED" | "INVALID" | "ERROR", paymentId?: string, errorMessage?: string) =>
@@ -274,6 +403,7 @@ export async function handleWebhook(providerCode: string, headers: Headers, rawB
     return { status: "ERROR" as const };
   }
 
+  try {
   if (parsed.status === "PAID") {
     // Konfirmasi kedua: tanya langsung ke provider sebelum menandai lunas.
     const check = await provider.inquiry(payment.reference, payment.amount);
@@ -300,6 +430,10 @@ export async function handleWebhook(providerCode: string, headers: Headers, rawB
       if (updated.count) await tx.paymentStatusHistory.create({ data: { paymentId: payment.id, previous: payment.status, status: parsed.status!, method: "WEBHOOK", note: `Status dikonfirmasi provider: ${parsed.status}.` } });
     });
   }
+  } catch (err) {
+    await finish("ERROR", payment.id, err instanceof Error ? err.message.slice(0, 500) : "Gagal memproses").catch(() => {});
+    throw err;
+  }
   await finish("PROCESSED", payment.id);
   return { status: "PROCESSED" as const };
 }
@@ -307,16 +441,23 @@ export async function handleWebhook(providerCode: string, headers: Headers, rawB
 /** Job: tagihan lewat batas waktu → EXPIRED (dijalankan berkala). */
 export async function expireOverduePayments(now = new Date()) {
   const overdue = await db.payment.findMany({
-    where: { status: "PENDING", expiresAt: { lt: now } },
-    select: { id: true, invoiceNumber: true, registration: { select: { userId: true } } },
+    where: { status: { in: OPEN }, expiresAt: { lt: now } },
+    select: { id: true, status: true, purpose: true, invoiceNumber: true, registration: { select: { userId: true } } },
     take: 500,
   });
   for (const p of overdue) {
     await db.$transaction(async (tx) => {
-      const res = await tx.payment.updateMany({ where: { id: p.id, status: "PENDING" }, data: { status: "EXPIRED" } });
+      const res = await tx.payment.updateMany({ where: { id: p.id, status: p.status }, data: { status: "EXPIRED" } });
       if (res.count) {
-        await tx.paymentStatusHistory.create({ data: { paymentId: p.id, previous: "PENDING", status: "EXPIRED", note: "Tagihan melewati waktu kedaluwarsa." } });
-        await notify(tx, p.registration.userId, "PAYMENT_EXPIRED", `Tagihan ${p.invoiceNumber} kedaluwarsa. Buat tagihan baru dari halaman pendaftaran.`);
+        await tx.paymentStatusHistory.create({ data: { paymentId: p.id, previous: p.status, status: "EXPIRED", note: "Tagihan melewati waktu kedaluwarsa." } });
+        await notify(
+          tx,
+          p.registration.userId,
+          "PAYMENT_EXPIRED",
+          p.purpose === "SUBJECT_ADDON"
+            ? `Tagihan tambah mapel ${p.invoiceNumber} kedaluwarsa. Pilih ulang mapel di halaman Event untuk membuat tagihan baru.`
+            : `Tagihan ${p.invoiceNumber} kedaluwarsa. Buat tagihan baru dari menu Pembayaran.`,
+        );
       }
     });
   }
@@ -343,7 +484,12 @@ export async function reviewPaymentProof(actor: Actor, paymentId: string, raw: u
     if (!canReviewUploadedProof(payment.status, Boolean(payment.manualProofFileKey))) throw invalidState("Pembayaran tidak sedang menunggu verifikasi bukti.");
     if (input.decision === "APPROVE") {
       const paid = await markPaid(tx, payment.id, { method: "MANUAL", paidAt: new Date(), verifiedBy: actor, proofFileKey: payment.manualProofFileKey!, reason: input.note ?? "Bukti QRIS disetujui admin." });
-      if (!paid) throw invalidState("Pembayaran sudah diproses.");
+      if (!paid) {
+        // markPaid mencatat anomali (mis. pembayaran ganda) → simpan catatannya, jangan di-rollback.
+        const after = await tx.payment.findUnique({ where: { id: payment.id }, select: { failureReason: true } });
+        if (after?.failureReason?.startsWith("ANOMALI")) return { status: "ANOMALY" as const, reason: after.failureReason };
+        throw invalidState("Pembayaran sudah diproses.");
+      }
       return { status: "PAID" as const };
     }
     const updated = await tx.payment.updateMany({ where: { id: payment.id, status: "PENDING_VERIFICATION" }, data: { status: "REJECTED", failureReason: input.note, manualProofUploadedAt: null } });
@@ -366,8 +512,10 @@ export async function verifyManually(actor: Actor, paymentId: string, raw: unkno
       proofFileKey: input.proofFileKey,
       reason: `${input.reason} · ref mutasi ${input.bankReference}`,
     });
-    if (!ok) throw invalidState("Pembayaran ini tidak bisa diverifikasi (sudah final atau ganda).");
-    return true;
+    if (ok) return { ok: true as const };
+    const after = await tx.payment.findUnique({ where: { id: paymentId }, select: { failureReason: true } });
+    if (after?.failureReason?.startsWith("ANOMALI")) return { ok: false as const, anomaly: after.failureReason };
+    throw invalidState("Pembayaran ini tidak bisa diverifikasi (sudah final atau ganda).");
   });
 }
 
@@ -382,7 +530,15 @@ export async function recheckWithProvider(actor: Actor, paymentId: string) {
       await db.payment.update({ where: { id: p.id }, data: { failureReason: "ANOMALI: nominal inquiry provider tidak cocok dengan tagihan" } });
       return { status: p.status, changed: false, anomaly: true };
     }
-    const changed = await db.$transaction((tx) => markPaid(tx, p.id, { method: "INQUIRY", paidAt: check.paidAt ?? new Date(), verifiedBy: actor, reason: "Inquiry ulang oleh panitia" }));
+    const staff = actor.role !== "PARTICIPANT";
+    const changed = await db.$transaction((tx) =>
+      markPaid(tx, p.id, {
+        method: "INQUIRY",
+        paidAt: check.paidAt ?? new Date(),
+        verifiedBy: staff ? actor : undefined,
+        reason: staff ? "Inquiry ulang oleh panitia" : "Inquiry ulang oleh peserta",
+      }),
+    );
     return { status: "PAID" as const, changed };
   }
   return { status: p.status, changed: false };
@@ -448,7 +604,34 @@ export async function listPaymentsAdmin(raw: unknown) {
     }),
     db.payment.groupBy({ by: ["status"], orderBy: { status: "asc" }, _count: { _all: true }, _sum: { amount: true } }),
   ]);
-  return { total, page: f.page, pageSize: f.pageSize, rows, summary };
+  return { total, page: f.page, pageSize: f.pageSize, rows: await withItemNames(rows), summary };
+}
+
+/**
+ * Nama item yang dibayar: tagihan tambah mapel → mapel tambahannya saja; tagihan pendaftaran →
+ * mapel awal (bukan yang ditambahkan lewat tagihan lain).
+ */
+async function withItemNames<
+  T extends {
+    purpose: "REGISTRATION" | "SUBJECT_ADDON";
+    addonSubjectIds: string[];
+    registration: { subjects: Array<{ addedByPaymentId: string | null; competitionSubject: { subject: { name: string } } }> };
+  },
+>(rows: T[]) {
+  const ids = [...new Set(rows.flatMap((r) => r.addonSubjectIds))];
+  const names = new Map(
+    (ids.length
+      ? await db.competitionSubject.findMany({ where: { id: { in: ids } }, select: { id: true, subject: { select: { name: true } } } })
+      : []
+    ).map((cs) => [cs.id, cs.subject.name]),
+  );
+  return rows.map((r) => ({
+    ...r,
+    itemNames:
+      r.purpose === "SUBJECT_ADDON"
+        ? r.addonSubjectIds.map((id) => names.get(id) ?? "Mapel")
+        : r.registration.subjects.filter((s) => !s.addedByPaymentId).map((s) => s.competitionSubject.subject.name),
+  }));
 }
 
 export async function getPaymentDetail(paymentId: string) {
@@ -469,7 +652,8 @@ export async function getPaymentDetail(paymentId: string) {
   });
   if (!p) throw notFound("Pembayaran");
   const audit = await db.auditLog.findMany({ where: { entityType: "payments", entityId: paymentId }, orderBy: { createdAt: "asc" } });
-  return { ...p, audit };
+  const [withItems] = await withItemNames([p]);
+  return { ...withItems, audit };
 }
 
 /** Riwayat pembayaran milik peserta (untuk halaman "Pembayaran saya"). */

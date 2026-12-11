@@ -18,6 +18,7 @@ import {
 import { ThemeToggle } from "@/components/theme-toggle";
 import { LiveSidebarSubjects } from "@/components/peserta/vip-live";
 import { roleLabel, useSessionUser } from "./session-user";
+import { getAdminWhatsAppHref } from "@/lib/admin-whatsapp";
 
 /*
  * Shell area peserta (FSD D.3):
@@ -25,11 +26,6 @@ import { roleLabel, useSessionUser } from "./session-user";
  * - AppTopBar   : bar atas berisi pencarian, event aktif, lonceng, akun.
  * - MobileDrawer: isi sidebar yang sama untuk HP/tablet.
  */
-
-// Nomor WhatsApp panitia: TBD (FC-06 kontak via WhatsApp).
-const HELP_URL =
-  "https://wa.me/?text=" +
-  encodeURIComponent("Halo panitia Aksara Champion, saya butuh bantuan.");
 
 const isActive = (pathname: string, href: string) =>
   pathname === href || pathname.startsWith(href + "/");
@@ -211,23 +207,24 @@ function EventCard({ onNavigate }: { onNavigate?: () => void }) {
 }
 
 function HelpCard() {
-  return (
-    <a
-      href={HELP_URL}
-      target="_blank"
-      rel="noopener noreferrer"
-      className="flex items-center gap-3 rounded-3xl bg-brand-lime-soft p-3.5 transition hover:brightness-[0.98]"
-    >
+  const href = getAdminWhatsAppHref();
+  const content = (
+    <>
       <span className="flex size-10 flex-none items-center justify-center rounded-2xl bg-brand-lime text-brand-navy">
         <Icon name="chat" size={20} />
       </span>
       <span className="flex min-w-0 flex-col">
         <span className="text-sm font-semibold">Butuh bantuan?</span>
-        <span className="truncate text-xs text-ink-muted">
-          Chat panitia via WhatsApp
-        </span>
+        <span className="truncate text-xs text-ink-muted">{href ? "Chat panitia via WhatsApp" : "Nomor WhatsApp admin belum dikonfigurasi"}</span>
       </span>
-    </a>
+    </>
+  );
+  const className = "flex items-center gap-3 rounded-3xl bg-brand-lime-soft p-3.5 transition hover:brightness-[0.98]";
+
+  return href ? (
+    <a href={href} target="_blank" rel="noopener noreferrer" className={className}>{content}</a>
+  ) : (
+    <div aria-disabled="true" title="Nomor WhatsApp admin belum dikonfigurasi" className={`${className} cursor-not-allowed opacity-75`}>{content}</div>
   );
 }
 

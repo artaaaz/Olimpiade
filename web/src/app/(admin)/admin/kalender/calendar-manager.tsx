@@ -32,14 +32,21 @@ const fromApi = (value: string) => {
 const formatTime = (value: string) => new Intl.DateTimeFormat("id-ID", { timeZone: "Asia/Jakarta", hour: "2-digit", minute: "2-digit" }).format(new Date(value));
 const monthTitle = (date: Date) => new Intl.DateTimeFormat("id-ID", { month: "long", year: "numeric" }).format(date);
 
+/** "Hari ini" menurut WIB — sama di server (UTC) dan browser, jadi tidak memicu hydration error. */
+const jakartaToday = () => fromApi(new Date().toISOString()).date;
+
 export function CalendarManager() {
-  const [month, setMonth] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1));
+  const [month, setMonth] = useState(() => {
+    const [y, m] = jakartaToday().split("-").map(Number);
+    return new Date(y, m - 1, 1);
+  });
   const [view, setView] = useState<"month" | "week">("month");
   const [agendas, setAgendas] = useState<Agenda[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [filter, setFilter] = useState<Category | "ALL">("ALL");
-  const [selectedDate, setSelectedDate] = useState(dateKey(new Date()));
+  const [selectedDate, setSelectedDate] = useState(jakartaToday);
+  const [reloadKey, setReloadKey] = useState(0);
   const [form, setForm] = useState<FormData | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -68,7 +75,7 @@ export function CalendarManager() {
       .catch((cause: unknown) => { if (cause instanceof Error && cause.name !== "AbortError") setError(cause.message); })
       .finally(() => setLoading(false));
     return () => { window.clearTimeout(timer); controller.abort(); };
-  }, [range, filter]);
+  }, [range, filter, reloadKey]);
 
   const visibleAgendas = agendas.filter((item) => filter === "ALL" || item.category === filter);
   const selectedAgendas = visibleAgendas.filter((item) => fromApi(item.startAt).date <= selectedDate && fromApi(item.endAt).date >= selectedDate);
@@ -89,8 +96,8 @@ export function CalendarManager() {
       const response = await fetch(form.id ? `/api/calendar/${form.id}` : "/api/calendar", { method: form.id ? "PATCH" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
       const body = await response.json(); if (!response.ok) throw new Error(body.error?.message ?? "Agenda gagal disimpan.");
       setForm(null); setMonth(new Date(`${form.startDate}T12:00:00`)); setSelectedDate(form.startDate);
-      const next = await fetch(`/api/calendar?start=${encodeURIComponent(`${form.startDate}T00:00:00+07:00`)}&end=${encodeURIComponent(`${form.endDate}T23:59:59+07:00`)}`);
-      const nextBody = await next.json(); if (next.ok) setAgendas(nextBody.agendas);
+      // Muat ulang lewat effect (rentang grid + filter yang sama), bukan fetch terpisah yang bisa menimpa.
+      setReloadKey((k) => k + 1);
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Agenda gagal disimpan."); }
     finally { setSaving(false); }
   };
@@ -114,12 +121,12 @@ export function CalendarManager() {
       {error && <p role="alert" className="rounded-xl bg-danger-soft px-4 py-3 text-sm text-danger">{error}</p>}
       <section className="flex flex-col gap-4 rounded-3xl bg-surface p-4 shadow-sm sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2"><AdminButton onClick={() => shift(-1)}>‹</AdminButton><h2 className="min-w-[180px] text-center text-lg font-bold capitalize">{view === "month" ? monthTitle(month) : `Pekan ${selectedDate}`}</h2><AdminButton onClick={() => shift(1)}>›</AdminButton><AdminButton variant="secondary" onClick={() => { setMonth(new Date()); setSelectedDate(dateKey(new Date())); }}>Hari ini</AdminButton></div>
+          <div className="flex items-center gap-2"><AdminButton onClick={() => shift(-1)}>‹</AdminButton><h2 className="min-w-[180px] text-center text-lg font-bold capitalize">{view === "month" ? monthTitle(month) : `Pekan ${selectedDate}`}</h2><AdminButton onClick={() => shift(1)}>›</AdminButton><AdminButton variant="secondary" onClick={() => { const today = jakartaToday(); setMonth(new Date(`${today}T12:00:00`)); setSelectedDate(today); }}>Hari ini</AdminButton></div>
           <div className="flex gap-2"><select value={filter} onChange={(event) => setFilter(event.target.value as Category | "ALL")} className="h-10 rounded-xl border border-line bg-surface px-3 text-sm"><option value="ALL">Semua kategori</option>{categories.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</select><div className="flex rounded-xl border border-line p-1"><button className={`rounded-lg px-3 py-1.5 text-sm ${view === "month" ? "bg-brand-navy text-white" : "text-ink-muted"}`} onClick={() => setView("month")}>Bulan</button><button className={`rounded-lg px-3 py-1.5 text-sm ${view === "week" ? "bg-brand-navy text-white" : "text-ink-muted"}`} onClick={() => setView("week")}>Minggu</button></div><AdminButton variant="primary" onClick={() => setForm(emptyForm(selectedDate))}>+ Agenda</AdminButton></div>
         </div>
         <div className="grid grid-cols-7 border-b border-line-soft pb-2 text-center text-xs font-bold text-ink-muted">{["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"].map((day) => <span key={day}>{day}</span>)}</div>
         <div className="grid grid-cols-7 overflow-hidden rounded-2xl border border-line-soft">
-          {range.dates.map((date) => { const key = dateKey(date); const items = visibleAgendas.filter((agenda) => fromApi(agenda.startAt).date <= key && fromApi(agenda.endAt).date >= key); const out = view === "month" && date.getMonth() !== month.getMonth(); return <button key={key} type="button" onClick={() => { setSelectedDate(key); if (out) setMonth(new Date(date.getFullYear(), date.getMonth(), 1)); setForm(null); }} className={`min-h-[94px] border-r border-b border-line-soft p-2 text-left transition hover:bg-canvas sm:min-h-[116px] ${key === selectedDate ? "bg-brand-blue/5 ring-1 ring-inset ring-brand-blue" : "bg-surface"} ${out ? "opacity-45" : ""}`}><span className={`inline-flex size-7 items-center justify-center rounded-full text-xs font-semibold ${key === dateKey(new Date()) ? "bg-brand-blue text-white" : ""}`}>{date.getDate()}</span><span className="mt-1 flex flex-col gap-1">{items.slice(0, 2).map((item) => <span key={item.id} title={item.title} className="flex items-center gap-1 truncate text-[10px] font-semibold sm:text-xs"><i className={`size-1.5 flex-none rounded-full ${categories.find((category) => category.id === item.category)?.color}`} />{item.title}</span>)}{items.length > 2 && <span className="text-[10px] text-ink-muted">+{items.length - 2} agenda</span>}</span></button>; })}
+          {range.dates.map((date) => { const key = dateKey(date); const items = visibleAgendas.filter((agenda) => fromApi(agenda.startAt).date <= key && fromApi(agenda.endAt).date >= key); const out = view === "month" && date.getMonth() !== month.getMonth(); return <button key={key} type="button" onClick={() => { setSelectedDate(key); if (out) setMonth(new Date(date.getFullYear(), date.getMonth(), 1)); setForm(null); }} className={`min-h-[94px] border-r border-b border-line-soft p-2 text-left transition hover:bg-canvas sm:min-h-[116px] ${key === selectedDate ? "bg-brand-blue/5 ring-1 ring-inset ring-brand-blue" : "bg-surface"} ${out ? "opacity-45" : ""}`}><span className={`inline-flex size-7 items-center justify-center rounded-full text-xs font-semibold ${key === jakartaToday() ? "bg-brand-blue text-white" : ""}`}>{date.getDate()}</span><span className="mt-1 flex flex-col gap-1">{items.slice(0, 2).map((item) => <span key={item.id} title={item.title} className="flex items-center gap-1 truncate text-[10px] font-semibold sm:text-xs"><i className={`size-1.5 flex-none rounded-full ${categories.find((category) => category.id === item.category)?.color}`} />{item.title}</span>)}{items.length > 2 && <span className="text-[10px] text-ink-muted">+{items.length - 2} agenda</span>}</span></button>; })}
         </div>
         <div className="flex flex-wrap gap-x-4 gap-y-2">{categories.map((item) => <span key={item.id} className="flex items-center gap-1.5 text-[11px] text-ink-muted"><i className={`size-2 rounded-full ${item.color}`} />{item.label}</span>)}</div>
       </section>

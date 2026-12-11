@@ -16,28 +16,44 @@ export const openEvent = {
   vipExtra: 10000, // per mapel tambahan (mapel ke-6 dst.)
   maxSubjects: 5, // jalur Gratis
   maxSubjectsVip: 10,
+  /** Sub-event kisi-kisi gratis: N pendaftar pertama. VIP 2 mapel, Gratis 1 mapel (diatur admin). */
+  kisi: { quota: 300, granted: 128, vip: 2, free: 1 },
   guideUrl: "/event#buku-panduan", // Akses panduan melalui alur Event
 };
 
-/** Syarat jalur Gratis (sama dengan seed free_requirements). minFiles = jumlah bukti minimal. */
-export const freeRequirements = [
+/** Syarat jalur Gratis (sama dengan seed free_requirements & FREE_EVIDENCE_RULES). minFiles = jumlah bukti minimal. */
+export const freeRequirements: {
+  id: string;
+  title: string;
+  desc: string;
+  minFiles: number;
+  /** Tautan tujuan (twibbon / Instagram) — contoh, menunggu tautan resmi panitia. */
+  actionUrl?: string;
+  actionLabel?: string;
+}[] = [
   {
     id: "follow",
     title: "Follow Instagram",
     desc: "Ikuti akun Instagram resmi @aksarachampion, lalu unggah tangkapan layar yang menunjukkan akun sudah diikuti.",
     minFiles: 1,
+    actionUrl: "https://instagram.com/aksarachampion",
+    actionLabel: "Buka Instagram",
   },
   {
     id: "twibbon",
     title: "Upload Twibbon",
-    desc: "Pasang twibbon resmi pada akun Instagram Anda, lalu unggah tangkapan layar postingannya.",
+    desc: "Pasang twibbon resmi Aksara Champion di Instagram, lalu unggah tangkapan layar postingannya.",
     minFiles: 1,
+    actionUrl: "/twibbon",
+    actionLabel: "Buat twibbon",
   },
   {
     id: "tag",
     title: "Komen dan ajak minimal tag 5 teman di komentar",
     desc: "Tulis komentar pada postingan resmi dan tag minimal 5 teman. Unggah tangkapan layar komentar yang terlihat.",
     minFiles: 1,
+    actionUrl: "https://instagram.com/aksarachampion",
+    actionLabel: "Buka postingan",
   },
   {
     id: "story",
@@ -52,6 +68,9 @@ export const freeRequirements = [
     minFiles: 3,
   },
 ];
+
+/** Halaman twibbon resmi (peserta Gratis diarahkan ke sini). */
+export const TWIBBON_URL = "/twibbon";
 
 export const guideTopics = [
   "Aturan ujian, jadwal, dan durasi tiap mapel",

@@ -54,7 +54,7 @@ const toWib = (ms: number) => new Date(ms + 7 * 3600_000).toISOString().slice(0,
 /** Waktu sekarang (WIB); hanya dipanggil dari event handler. */
 const nowWib = () => toWib(Date.now());
 
-export function PengaturanClient() {
+export function PengaturanClient({ children }: { children?: React.ReactNode }) {
   const toast = useToast();
   const [saved, setSaved] = useState<Record<string, SettingValue>>(savedSettings);
   const [draft, setDraft] = useState<Record<string, SettingValue>>(savedSettings);
@@ -95,7 +95,7 @@ export function PengaturanClient() {
     }));
     setSaved(draft);
     setHistory((h) => [...entries.reverse(), ...h]);
-    toast(`${changed.length} pengaturan disimpan · perubahan tercatat di audit log`);
+    toast(`${changed.length} pengaturan contoh disimpan di halaman ini (belum dipakai sistem)`, "info");
   };
 
   const discard = () => {
@@ -119,7 +119,7 @@ export function PengaturanClient() {
 
   return (
     <>
-      <PageHeader title="Pengaturan Sistem" subtitle="Konfigurasi global platform. Setiap perubahan tercatat di audit log." showBack={false}>
+      <PageHeader title="Pengaturan Sistem" subtitle="Konfigurasi global platform." showBack={false}>
         <AdminButton icon="close" onClick={changed.length ? discard : () => toast("Tidak ada perubahan untuk dibatalkan", "info")}>
           Batalkan perubahan
         </AdminButton>
@@ -127,6 +127,13 @@ export function PengaturanClient() {
           Simpan{changed.length ? ` (${changed.length})` : ""}
         </AdminButton>
       </PageHeader>
+
+      {children}
+
+      <p role="note" className="rounded-xl bg-warning-soft px-4 py-3 text-sm text-warning-ink">
+        Panel di bawah ini masih <b>contoh tampilan</b>: perubahan hanya tersimpan di halaman ini dan belum dipakai sistem.
+        Pengaturan yang benar-benar berlaku ada di bagian <b>Pengaturan aktif</b> di atas.
+      </p>
 
       <section aria-label="Ringkasan pengaturan" className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <AdminStat label="Pengaturan terdaftar" value={ALL_FIELDS.length} hint={`${SETTING_GROUPS.length} grup`} icon="settings" tone="blue" />

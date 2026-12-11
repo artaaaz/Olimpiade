@@ -1,6 +1,5 @@
 export const VIP_EARLY_BENEFIT_LIMIT = 300;
 export const VIP_INITIAL_LOYALTY_POINTS = 2;
-export const VIP_MAX_SUBJECTS = 1;
 
 export const FREE_EVIDENCE_RULES = [
   { title: "Follow Instagram", minFiles: 1 },
@@ -16,10 +15,6 @@ export function isCurrentFreeEvidenceConfiguration(requirements: readonly { titl
     item.sortOrder === index + 1 &&
     item.minFiles === FREE_EVIDENCE_RULES[index].minFiles,
   );
-}
-
-export function isVipSubjectSelectionValid(subjectIds: readonly string[]) {
-  return subjectIds.length === VIP_MAX_SUBJECTS && new Set(subjectIds).size === subjectIds.length;
 }
 
 /** Ordinals are based on all prior allocations, not the current active count. */

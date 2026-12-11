@@ -2,6 +2,7 @@ import "server-only";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { env } from "@/lib/env";
 import { AppError } from "@/server/lib/errors";
+import { db } from "@/server/db";
 import { normalizeMidtransStatus, parseMidtransAmount, verifyMidtransSignature } from "./midtrans-policy";
 
 /**
@@ -76,9 +77,18 @@ const mockProvider: PaymentProvider = {
       providerTransactionId: body.reference ? `mock_${body.reference}` : undefined,
     };
   },
-  async inquiry() {
-    // Simulasi: provider membenarkan status dari webhook yang sudah lolos signature.
-    return { status: "PAID", paidAt: new Date() };
+  async inquiry(reference) {
+    // Simulasi: provider hanya membenarkan PAID bila sudah ada webhook PAID bertanda tangan sah
+    // untuk referensi ini (tombol "cek status" tidak boleh melunasi tagihan yang belum dibayar).
+    const paid = await db.paymentWebhook.findFirst({
+      where: {
+        provider: "MOCK",
+        signatureValid: true,
+        AND: [{ payload: { path: ["reference"], equals: reference } }, { payload: { path: ["status"], equals: "PAID" } }],
+      },
+      select: { receivedAt: true },
+    });
+    return paid ? { status: "PAID" as const, paidAt: paid.receivedAt } : { status: "PENDING" as const };
   },
 };
 

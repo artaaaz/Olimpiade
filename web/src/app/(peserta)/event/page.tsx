@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { Icon } from "@/components/ui/icon";
 import { Badge, IconTile } from "@/components/ui/primitives";
 import { formatRupiah, openEvent } from "@/lib/sample/event";
-import { VipPriceGuide } from "@/components/vip-price-guide";
 import { GuideCard, SubjectsByLevel } from "./event-interactive";
 import { MySubjectsCard } from "./my-subjects-card";
 import { Breadcrumb, Steps } from "./steps";
@@ -55,14 +55,27 @@ export default function EventPage() {
             </dl>
 
             <div className="grid gap-3 sm:grid-cols-2">
-              <div className="flex flex-col gap-1.5 rounded-2xl border border-line p-4">
-                <span className="text-[15px] font-bold">Gratis</span>
-                <span className="text-[13px] leading-normal text-ink-muted">
-                    Syarat: follow Instagram, unggah twibbon, tag minimal 5 teman di komentar, share poster ke Story,
-                    dan bagikan ke 3 grup. Ditinjau panitia.
+              <Link
+                href="/event/daftar?jenis=gratis"
+                className="group flex flex-col gap-1.5 rounded-2xl border border-line p-4 transition hover:border-brand-blue hover:shadow-sm"
+              >
+                <span className="flex items-center justify-between">
+                  <span className="text-[15px] font-bold">Gratis</span>
+                  <span className="tabular text-lg font-semibold">Rp0</span>
                 </span>
-              </div>
-              <div className="flex flex-col gap-1.5 rounded-2xl border-2 border-brand-blue bg-brand-blue-tint p-[15px]">
+                <span className="text-[13px] leading-normal text-ink-muted">
+                  {openEvent.maxSubjects} mapel. Syarat: follow Instagram, unggah twibbon, tag minimal 5 teman di
+                  komentar, share poster ke Story, dan bagikan ke 3 grup. Ditinjau panitia. Tambah mapel +
+                  {formatRupiah(openEvent.vipExtra)}/mapel.
+                </span>
+                <span className="mt-auto inline-flex items-center gap-1 pt-1 text-[13px] font-bold text-brand-blue-deep group-hover:underline">
+                  Daftar Gratis <Icon name="arrowRight" size={15} />
+                </span>
+              </Link>
+              <Link
+                href="/event/daftar?jenis=vip"
+                className="group flex flex-col gap-1.5 rounded-2xl border-2 border-brand-blue bg-brand-blue-tint p-[15px] transition hover:shadow-sm"
+              >
                 <span className="flex items-center justify-between">
                   <span className="text-[15px] font-bold">VIP</span>
                   <span className="tabular text-lg font-semibold text-brand-blue-deep">
@@ -73,18 +86,28 @@ export default function EventPage() {
                   Sudah dapat {openEvent.vipIncluded} mapel, +{formatRupiah(openEvent.vipExtra)} tiap tambah 1 mapel
                   (maks. {openEvent.maxSubjectsVip}). Bayar dengan QRIS, langsung aktif setelah lunas.
                 </span>
-              </div>
+                <span className="mt-auto inline-flex items-center gap-1 pt-1 text-[13px] font-bold text-brand-blue-deep group-hover:underline">
+                  Daftar VIP <Icon name="arrowRight" size={15} />
+                </span>
+              </Link>
             </div>
 
-            <VipPriceGuide
-              pricing={{
-                vipPrice: openEvent.vipPrice,
-                vipIncludedSubjects: openEvent.vipIncluded,
-                vipExtraSubjectPrice: openEvent.vipExtra,
-              }}
-              max={openEvent.maxSubjectsVip}
-              className="rounded-2xl bg-canvas p-4"
-            />
+            <div className="flex flex-wrap items-center gap-3 rounded-2xl bg-brand-lime-soft p-4 text-brand-navy">
+              <span className="flex size-10 flex-none items-center justify-center rounded-xl bg-brand-lime">
+                <Icon name="book" size={20} />
+              </span>
+              <span className="flex min-w-0 flex-[1_1_220px] flex-col gap-0.5">
+                <span className="text-sm font-bold">
+                  Bonus kisi-kisi gratis untuk {openEvent.kisi.quota} pendaftar pertama!
+                </span>
+                <span className="text-[13px]">
+                  VIP dapat {openEvent.kisi.vip} mapel, Gratis {openEvent.kisi.free} mapel — pilih sendiri mapelnya.
+                </span>
+              </span>
+              <span className="tabular rounded-full bg-brand-navy px-3 py-1.5 text-xs font-bold text-white">
+                Sisa {openEvent.kisi.quota - openEvent.kisi.granted} kuota
+              </span>
+            </div>
 
             <p className="text-xs text-ink-muted">
               Mapel Penalaran (Perguruan Tinggi) berdurasi 90 menit. Pembayaran tidak dapat

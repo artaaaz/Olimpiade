@@ -1,10 +1,9 @@
 import Link from "next/link";
-// Nomor WhatsApp panitia: TBD.
-const HELP_URL =
-  "https://wa.me/?text=" + encodeURIComponent("Halo panitia Aksara Champion, saya butuh bantuan.");
+import { getAdminWhatsAppHref } from "@/lib/admin-whatsapp";
 
 /** Footer area peserta. */
 export function SiteFooter() {
+  const helpUrl = getAdminWhatsAppHref();
   return (
     <footer className="mt-10 flex flex-col gap-4 rounded-[28px] bg-surface px-5 py-4 sm:px-6 text-sm text-ink-muted sm:flex-row sm:items-center sm:justify-between">
       <div className="flex items-center gap-2.5">
@@ -22,14 +21,15 @@ export function SiteFooter() {
         <Link href="/kompetisi#panduan" className="inline-flex min-h-11 items-center font-semibold hover:text-ink">
           Aturan ujian
         </Link>
-        <a
-          href={HELP_URL}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex min-h-11 items-center font-semibold hover:text-ink"
-        >
-          Bantuan WhatsApp
-        </a>
+        {helpUrl ? (
+          <a href={helpUrl} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center font-semibold hover:text-ink">
+            Bantuan WhatsApp
+          </a>
+        ) : (
+          <span className="inline-flex min-h-11 items-center text-ink-muted" title="Nomor WhatsApp admin belum dikonfigurasi">
+            Bantuan WhatsApp belum tersedia
+          </span>
+        )}
       </nav>
     </footer>
   );
