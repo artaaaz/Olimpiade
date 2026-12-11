@@ -413,6 +413,11 @@ model Competition {
   vipExtraSubjectPrice    BigInt               @default(10000) @map("vip_extra_subject_price")
   maxSubjectsFree         Int                  @default(5) @map("max_subjects_free")
   maxSubjectsVip          Int                  @default(10) @map("max_subjects_vip")
+  /// Sub-event kisi-kisi gratis: berlaku untuk N pendaftar pertama (bisa diubah admin).
+  kisiQuota               Int                  @default(300) @map("kisi_quota")
+  /// Jumlah mapel kisi-kisi yang boleh dipilih: VIP 2, Gratis 1.
+  kisiVipCount            Int                  @default(2) @map("kisi_vip_count")
+  kisiFreeCount           Int                  @default(1) @map("kisi_free_count")
   freeRegistrationMode    FreeRegistrationMode @default(REVIEW) @map("free_registration_mode")
   freeRegistrationEnabled Boolean              @default(true) @map("free_registration_enabled")
   vipRegistrationEnabled  Boolean              @default(true) @map("vip_registration_enabled")
@@ -454,10 +459,13 @@ model CompetitionSubject {
   packageStatus   PackageStatus            @default(DRAFT) @map("package_status")
   status          CompetitionSubjectStatus @default(SCHEDULED)
   lockedAt        DateTime?                @map("locked_at") @db.Timestamptz
+  /// Berkas kisi-kisi mapel ini (diunggah panitia).
+  kisiFileKey     String?                  @map("kisi_file_key")
   createdAt       DateTime                 @default(now()) @map("created_at") @db.Timestamptz
   updatedAt       DateTime                 @updatedAt @map("updated_at") @db.Timestamptz
 
   registrationSubjects RegistrationSubject[]
+  kisiClaims           KisiClaim[]
   packageQuestions     CompetitionSubjectQuestion[]
   examSessions         ExamSession[]
   rankingRuns          RankingRun[]
@@ -477,8 +485,11 @@ model FreeRequirement {
   title         String
   description   String?
   inputType     RequirementInputType @map("input_type")
-  /// FILE_UPLOAD: jumlah minimal bukti (mis. share ke 5 grup = 5 tangkapan layar).
+  /// FILE_UPLOAD: jumlah minimal bukti (mis. share ke 3 grup = 3 tangkapan layar).
   minFiles      Int                  @default(1) @map("min_files")
+  /// Tautan aksi untuk peserta, mis. halaman twibbon / akun Instagram / postingan resmi.
+  actionUrl     String?              @map("action_url")
+  actionLabel   String?              @map("action_label")
   isRequired    Boolean              @default(true) @map("is_required")
   sortOrder     Int                  @default(0) @map("sort_order")
   isActive      Boolean              @default(true) @map("is_active")
@@ -510,10 +521,13 @@ model Registration {
   reviewedById       String?            @map("reviewed_by") @db.Uuid
   reviewedBy         User?              @relation("RegistrationReviewedBy", fields: [reviewedById], references: [id], onDelete: Restrict)
   reviewNote         String?            @map("review_note")
+  /// Terisi bila termasuk N pendaftar pertama yang berhak kisi-kisi gratis.
+  kisiGrantedAt      DateTime?          @map("kisi_granted_at") @db.Timestamptz
   createdAt          DateTime           @default(now()) @map("created_at") @db.Timestamptz
   updatedAt          DateTime           @updatedAt @map("updated_at") @db.Timestamptz
 
   subjects        RegistrationSubject[]
+  kisiClaims      KisiClaim[]
   submissions     RegistrationRequirementSubmission[]
   payments        Payment[]
   vipEarlyBenefit VipEarlyBenefit?
@@ -521,6 +535,21 @@ model Registration {
   @@unique([userId, competitionId])
   @@index([competitionId, status, registrationType])
   @@map("registrations")
+}
+
+/// Kisi-kisi gratis yang dipilih peserta (VIP 2 mapel, Gratis 1 mapel). Pilihan final.
+model KisiClaim {
+  id                   String             @id @default(uuid(7)) @db.Uuid
+  registrationId       String             @map("registration_id") @db.Uuid
+  registration         Registration       @relation(fields: [registrationId], references: [id], onDelete: Restrict)
+  competitionSubjectId String             @map("competition_subject_id") @db.Uuid
+  competitionSubject   CompetitionSubject @relation(fields: [competitionSubjectId], references: [id], onDelete: Restrict)
+  downloadCount        Int                @default(0) @map("download_count")
+  createdAt            DateTime           @default(now()) @map("created_at") @db.Timestamptz
+
+  @@unique([registrationId, competitionSubjectId])
+  @@index([competitionSubjectId])
+  @@map("kisi_claims")
 }
 
 /// 5.11 registration_subjects — mapel yang dipilih (maks. 5, WV-10).

@@ -152,6 +152,13 @@ export async function requireAdmin() {
   return user;
 }
 
+/** Khusus staf operasional (SUPER_ADMIN, ADMIN): halaman yang API-nya memakai STAFF_ROLES. */
+export async function requireStaff() {
+  const user = await requireAdmin();
+  if (!STAFF_ROLES.includes(user.role)) redirect("/admin");
+  return user;
+}
+
 /** Khusus SUPER_ADMIN (UI-ADM-03, 20, 21). ADMIN dialihkan ke dashboard admin. */
 export async function requireSuperAdmin() {
   const user = await requireAdmin();

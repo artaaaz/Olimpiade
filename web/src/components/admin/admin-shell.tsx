@@ -26,8 +26,9 @@ const isActive = (pathname: string, href: string) =>
 function useGroups(): AdminNavGroup[] {
   const user = useSessionUser();
   const isSuper = user.role === "SUPER_ADMIN";
+  const isStaff = isSuper || user.role === "ADMIN";
   return adminNavGroups
-    .map((g) => ({ ...g, items: g.items.filter((i) => isSuper || !i.superOnly) }))
+    .map((g) => ({ ...g, items: g.items.filter((i) => (isSuper || !i.superOnly) && (isStaff || !i.staffOnly)) }))
     .filter((g) => g.items.length > 0);
 }
 

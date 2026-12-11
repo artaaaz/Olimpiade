@@ -42,6 +42,7 @@ export const pesertaNav: NavGroup[] = [
   {
     title: "Lainnya",
     items: [
+      { href: "/twibbon", label: "Twibbon", icon: "image" },
       { href: "/merchandise", label: "Merchandise", icon: "bag", ui: "UI-PAR-15" },
       { href: "/loyalti", label: "Poin Loyalti", icon: "star", ui: "UI-PAR-16" },
     ],
@@ -67,6 +68,8 @@ export const otherNav: NavItem[] = pesertaNav[3].items;
 export type AdminNavItem = NavItem & {
   /** true = hanya SUPER_ADMIN (UI-ADM-03, 20, 21). */
   superOnly?: boolean;
+  /** true = hanya SUPER_ADMIN & ADMIN (bukan EXAMINER), sesuai STAFF_ROLES di API. */
+  staffOnly?: boolean;
 };
 export type AdminNavGroup = { title: string; items: AdminNavItem[] };
 
@@ -79,15 +82,15 @@ export const adminNavGroups: AdminNavGroup[] = [
     title: "Peserta",
     items: [
       { href: "/admin/peserta", label: "Peserta", icon: "user", ui: "UI-ADM-02" },
-      { href: "/admin/pendaftaran", label: "Pendaftaran", icon: "clipboard", ui: "UI-ADM-07" },
-      { href: "/admin/pembayaran", label: "Pembayaran", icon: "qr", ui: "UI-ADM-08" },
+      { href: "/admin/pendaftaran", label: "Pendaftaran", icon: "clipboard", ui: "UI-ADM-07", staffOnly: true },
+      { href: "/admin/pembayaran", label: "Pembayaran", icon: "qr", ui: "UI-ADM-08", staffOnly: true },
     ],
   },
   {
     title: "Event & Ujian",
     items: [
       { href: "/admin/event", label: "Event", icon: "calendar", ui: "UI-ADM-06" },
-      { href: "/admin/kalender", label: "Kalender Agenda", icon: "calendar", ui: "UI-ADM-06" },
+      { href: "/admin/kalender", label: "Kalender Agenda", icon: "calendar", ui: "UI-ADM-06", staffOnly: true },
       { href: "/admin/ujian", label: "Pelaksanaan Ujian", icon: "clock", ui: "UI-ADM-11" },
       { href: "/admin/jenjang", label: "Jenjang", icon: "flag", ui: "UI-ADM-04" },
       { href: "/admin/mapel", label: "Mata Pelajaran", icon: "book", ui: "UI-ADM-05" },

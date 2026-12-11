@@ -6,7 +6,9 @@ import { getSetting } from "@/server/lib/settings";
 
 export const metadata: Metadata = { title: "Pendaftaran" };
 
-export default async function DaftarPage() {
+export default async function DaftarPage({ searchParams }: PageProps<"/event/daftar">) {
+  const { jenis } = await searchParams;
+  const initialType = jenis === "gratis" ? "FREE" : "VIP";
   const twibbonUrl = await getSetting("registration.twibbon_url");
   return (
     <>
@@ -23,7 +25,7 @@ export default async function DaftarPage() {
         </h1>
       </header>
 
-      <RegistrationWizard twibbonUrl={twibbonUrl} />
+      <RegistrationWizard key={initialType} initialType={initialType} twibbonUrl={twibbonUrl} />
     </>
   );
 }

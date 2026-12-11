@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Icon } from "@/components/ui/icon";
 import { Badge, Button, ButtonLink, Card, cx } from "@/components/ui/primitives";
 import {
+  TWIBBON_URL,
   freeRequirements,
   formatRupiah,
   levels,
@@ -15,7 +16,6 @@ import { Steps, type Step } from "../steps";
 import { VipCard } from "@/components/vip-card";
 import { QrisCode } from "./qris-code";
 import { vipPriceBreakdown } from "@/lib/pricing";
-import { VipPriceGuide } from "@/components/vip-price-guide";
 
 type WizardStep = 1 | 2 | 3 | 4;
 type RegType = "FREE" | "VIP";
@@ -45,10 +45,18 @@ const levelLabel = levels.find((l) => l.key === participantLevel)!.label;
  * Wizard pendaftaran (tampilan saja, data contoh):
  * 1 pilih mapel → 2 jenis (Gratis/VIP) → 3 syarat atau QRIS → 4 selesai.
  */
-export function RegistrationWizard({ twibbonUrl = "" }: { twibbonUrl?: string }) {
+export function RegistrationWizard({
+  initialType = "VIP",
+  twibbonUrl = "",
+}: {
+  initialType?: RegType;
+  /** Tautan twibbon dari pengaturan admin; kosong → halaman pembuat twibbon bawaan. */
+  twibbonUrl?: string;
+}) {
+  const twibbonHref = twibbonUrl || TWIBBON_URL;
   const [step, setStep] = useState<WizardStep>(1);
   const [picked, setPicked] = useState<string[]>(["Matematika", "Fisika"]);
-  const [type, setType] = useState<RegType>("VIP");
+  const [type, setType] = useState<RegType>(initialType);
   const [freeConfig, setFreeConfig] = useState<FreeConfig | null>(null);
   const [freeConfigError, setFreeConfigError] = useState("");
   const [proofs, setProofs] = useState<Record<string, File[]>>({});
@@ -159,10 +167,13 @@ export function RegistrationWizard({ twibbonUrl = "" }: { twibbonUrl?: string })
     headingRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   }, [step]);
 
-  const full = picked.length >= MAX;
+  // Batas mapel mengikuti jalur: Gratis 5 (tanpa biaya), VIP hingga 10 (+Rp10.000/mapel di atas 5).
+  const isFree = type === "FREE";
+  const limit = isFree ? MAX_FREE : MAX;
+  const full = picked.length >= limit;
   const toggle = (name: string) =>
     setPicked((p) =>
-      p.includes(name) ? p.filter((x) => x !== name) : p.length >= MAX ? p : [...p, name],
+      p.includes(name) ? p.filter((x) => x !== name) : p.length >= limit ? p : [...p, name],
     );
 
   const stepState = (n: number): Step["state"] =>
@@ -170,14 +181,15 @@ export function RegistrationWizard({ twibbonUrl = "" }: { twibbonUrl?: string })
   const steps: Step[] = [
     { label: "Pilih mapel", state: stepState(1) },
     { label: "Jenis pendaftaran", state: stepState(2) },
-    { label: type === "VIP" || picked.length > MAX_FREE ? "Pembayaran" : "Syarat gratis", state: stepState(3) },
+    { label: type === "VIP" ? "Pembayaran" : "Syarat gratis", state: stepState(3) },
   ];
 
   // Total VIP mengikuti jumlah mapel; nominal final tetap dihitung ulang di server.
   const vip = vipPriceBreakdown(picked.length, PRICING);
-  // Lebih dari batas Gratis → hanya bisa lewat VIP.
+  // Gratis selalu bisa dipilih; bila mapel > batas Gratis, peserta diminta mengurangi dulu.
   const freeAllowed = picked.length <= MAX_FREE;
-  const effType: RegType = freeAllowed ? type : "VIP";
+  const effType: RegType = type;
+  const freeTooMany = effType === "FREE" && !freeAllowed;
   const availableSubjects = type === "FREE" && freeConfig
     ? freeConfig.subjects.map((subject) => subject.name)
     : subjectsByLevel[participantLevel];
@@ -196,12 +208,12 @@ export function RegistrationWizard({ twibbonUrl = "" }: { twibbonUrl?: string })
                   <div className="flex flex-col gap-1">
                     <h2 className="text-xl font-bold">Pilih mata pelajaran</h2>
                     <span className="text-sm text-ink-muted">
-                      Jenjang {levelLabel} · Gratis maks. {MAX_FREE} mapel · VIP maks. {MAX} mapel
+                      Jenjang {levelLabel} · {isFree ? `Jalur Gratis · maks. ${MAX_FREE} mapel` : `Jalur VIP · maks. ${MAX} mapel`}
                     </span>
                   </div>
                   <Badge tone={full ? "lime" : "blue"} className="px-3.5 py-2 text-sm text-brand-navy">
                     <span aria-live="polite">
-                      {picked.length} / {MAX} dipilih
+                      {picked.length} / {limit} dipilih
                     </span>
                   </Badge>
                 </div>
@@ -214,9 +226,10 @@ export function RegistrationWizard({ twibbonUrl = "" }: { twibbonUrl?: string })
                       const dis = !on && full;
                       // Mapel ke-(N+1) dst. kena biaya tambahan: tandai yang sudah dipilih di urutan itu,
                       // atau yang belum dipilih bila kuota termasuk sudah habis.
-                      const extra = on
-                        ? picked.indexOf(name) >= openEvent.vipIncluded
-                        : !dis && picked.length >= openEvent.vipIncluded;
+                      // Hanya VIP: jalur Gratis tidak ada biaya sama sekali.
+                      const extra =
+                        !isFree &&
+                        (on ? picked.indexOf(name) >= openEvent.vipIncluded : !dis && picked.length >= openEvent.vipIncluded);
                       return (
                         <label
                           key={name}
@@ -249,31 +262,37 @@ export function RegistrationWizard({ twibbonUrl = "" }: { twibbonUrl?: string })
                     })}
                   </div>
                 </fieldset>
-
-                <VipPriceGuide
-                  pricing={PRICING}
-                  max={MAX}
-                  selected={picked.length}
-                  className="rounded-2xl bg-canvas p-4"
-                />
-                <div
-                  aria-live="polite"
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-brand-blue bg-brand-blue-tint px-4 py-3"
-                >
-                  <span className="flex flex-col">
-                    <span className="text-xs font-semibold text-ink-muted">Total jika VIP · {picked.length} mapel</span>
-                    <span className="text-[13px] text-ink-muted">
-                      {vip.extraSubjects > 0
-                        ? `${formatRupiah(vip.base)} + ${vip.extraSubjects} mapel tambahan × ${formatRupiah(vip.extraUnitPrice)}`
-                        : `Masih termasuk harga dasar (${vip.includedSubjects} mapel)`}
+                {isFree ? (
+                  <div
+                    aria-live="polite"
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-success/40 bg-success-soft px-4 py-3"
+                  >
+                    <span className="flex flex-col">
+                      <span className="text-xs font-semibold text-ink-muted">Jalur Gratis · {picked.length} mapel</span>
+                      <span className="text-[13px] text-ink-muted">Tanpa pembayaran — cukup lengkapi syarat (twibbon, IG, dll.).</span>
                     </span>
-                  </span>
-                  <span className="tabular text-2xl font-semibold text-brand-blue-deep">{formatRupiah(vip.total)}</span>
-                </div>
+                    <span className="tabular text-2xl font-semibold text-success">Rp0</span>
+                  </div>
+                ) : (
+                  <div
+                    aria-live="polite"
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-brand-blue bg-brand-blue-tint px-4 py-3"
+                  >
+                    <span className="flex flex-col">
+                      <span className="text-xs font-semibold text-ink-muted">Total VIP · {picked.length} mapel</span>
+                      <span className="text-[13px] text-ink-muted">
+                        {vip.extraSubjects > 0
+                          ? `${formatRupiah(vip.base)} + ${vip.extraSubjects} mapel tambahan × ${formatRupiah(vip.extraUnitPrice)}`
+                          : `Masih termasuk harga dasar (${vip.includedSubjects} mapel)`}
+                      </span>
+                    </span>
+                    <span className="tabular text-2xl font-semibold text-brand-blue-deep">{formatRupiah(vip.total)}</span>
+                  </div>
+                )}
                 <p className="text-[13px] text-ink-muted">
-                  {freeAllowed
-                    ? `Jalur Gratis Rp0 (maks. ${MAX_FREE} mapel). Pilihan mapel dapat diubah sampai pendaftaran aktif.`
-                    : `Lebih dari ${MAX_FREE} mapel hanya tersedia untuk VIP.`}
+                  {isFree
+                    ? `Jalur Gratis maksimal ${MAX_FREE} mapel. Setelah disetujui, mapel lain bisa ditambah di halaman Event.`
+                    : "Pilihan mapel dapat diubah sampai pendaftaran aktif."}
                 </p>
                 <div className="flex justify-end">
                   <Button
@@ -301,16 +320,19 @@ export function RegistrationWizard({ twibbonUrl = "" }: { twibbonUrl?: string })
                     selected={effType === "FREE"}
                     onSelect={() => {
                       setType("FREE");
-                      if (freeConfig?.subjects.length) setPicked([freeConfig.subjects[0].name]);
+                      // Sesuaikan pilihan dengan mapel yang tersedia di event Gratis (data server).
+                      if (freeConfig?.subjects.length) {
+                        const names = new Set(freeConfig.subjects.map((subject) => subject.name));
+                        setPicked((p) => {
+                          const kept = p.filter((name) => names.has(name));
+                          return kept.length ? kept : [freeConfig.subjects[0].name];
+                        });
+                      }
                     }}
-                    disabled={!freeAllowed || !freeConfig || (!!freeConfig.existingRegistration && !isResubmission)}
+                    disabled={!!freeConfig?.existingRegistration && !isResubmission}
                     title="Gratis"
                     price="Rp0"
-                    desc={
-                      freeAllowed
-                        ? "Follow Instagram, unggah twibbon, tag 5 teman di komentar, bagikan poster ke Story, dan share ke 3 grup. Aktif setelah ditinjau panitia."
-                        : `Maksimal ${MAX_FREE} mapel. Kurangi pilihan mapel untuk memakai jalur Gratis.`
-                    }
+                    desc={`${MAX_FREE} mapel. Syarat: follow Instagram, unggah twibbon, tag 5 teman di komentar, bagikan poster ke Story, dan share ke 3 grup. Aktif setelah ditinjau panitia.`}
                   />
                   <TypeOption
                     selected={effType === "VIP"}
@@ -321,20 +343,49 @@ export function RegistrationWizard({ twibbonUrl = "" }: { twibbonUrl?: string })
                     desc={`Untuk ${picked.length} mapel. Bayar dengan QRIS, aktif otomatis setelah lunas.`}
                   />
                 </div>
-                {!freeConfig && <p role="alert" className="rounded-xl bg-warning-soft p-3 text-sm text-warning">{freeConfigError || "Memuat event dan persyaratan Gratis…"}</p>}
-                {effType === "VIP" && (
-                  <VipPriceGuide
-                    pricing={PRICING}
-                    max={MAX}
-                    selected={picked.length}
-                    className="rounded-2xl bg-canvas p-4"
-                  />
+                {freeTooMany && (
+                  <div role="alert" className="flex flex-col gap-3 rounded-2xl border border-warning-line bg-warning-soft p-4 text-sm text-warning-ink">
+                    <span>
+                      Jalur Gratis berlaku untuk <b>{MAX_FREE} mapel</b>, kamu memilih <b>{picked.length}</b>. Pakai{" "}
+                      {MAX_FREE} mapel dulu — mapel lainnya bisa ditambah +{formatRupiah(openEvent.vipExtra)}/mapel di halaman
+                      Event setelah pendaftaranmu disetujui.
+                    </span>
+                    <span className="flex flex-wrap gap-2">
+                      <Button variant="blue" className="min-h-11 px-4" onClick={() => setPicked((p) => p.slice(0, MAX_FREE))}>
+                        Pakai {MAX_FREE} mapel pertama ({picked.slice(0, MAX_FREE).join(", ")})
+                      </Button>
+                      <Button variant="outline" className="min-h-11 px-4" onClick={() => setStep(1)}>
+                        Pilih ulang mapel
+                      </Button>
+                    </span>
+                  </div>
                 )}
+                {effType === "FREE" && !freeConfig && (
+                  <p role="alert" className="rounded-xl bg-warning-soft p-3 text-sm text-warning">
+                    {freeConfigError || "Memuat event dan persyaratan Gratis…"}
+                  </p>
+                )}
+                <p className="flex items-start gap-2.5 rounded-2xl bg-brand-lime-soft px-4 py-3 text-[13px] text-brand-navy">
+                  <Icon name="book" size={18} className="mt-0.5 flex-none" />
+                  <span>
+                    <b>Bonus {openEvent.kisi.quota} pendaftar pertama:</b> kisi-kisi gratis — VIP {openEvent.kisi.vip} mapel,
+                    Gratis {openEvent.kisi.free} mapel. Sisa {openEvent.kisi.quota - openEvent.kisi.granted} kuota.
+                  </span>
+                </p>
                 <NavRow
                   onBack={() => setStep(1)}
                   next={
-                    <Button variant="blue" className="min-h-12 px-6 text-[15px]" onClick={() => setStep(3)}>
-                      {effType === "VIP" ? "Lanjut ke pembayaran" : "Lanjut lengkapi syarat"}
+                    <Button
+                      variant="blue"
+                      className="min-h-12 px-6 text-[15px]"
+                      disabled={freeTooMany}
+                      onClick={() => {
+                        // Gratis: langsung diarahkan ke halaman twibbon (tab baru), lalu lanjut isi syarat.
+                        if (effType === "FREE") window.open(twibbonHref, "_blank", "noopener");
+                        setStep(3);
+                      }}
+                    >
+                      {effType === "VIP" ? "Lanjut ke pembayaran" : "Lanjut & buka twibbon"}
                     </Button>
                   }
                 />
@@ -347,7 +398,29 @@ export function RegistrationWizard({ twibbonUrl = "" }: { twibbonUrl?: string })
                   <h2 className="text-xl font-bold">Lengkapi syarat pendaftaran gratis</h2>
                   <span className="text-sm text-ink-muted">{freeConfig?.competition.name ?? "Event Gratis"} · Lengkapi seluruh bukti yang diminta. Panitia akan memeriksanya.</span>
                 </div>
+                <a
+                  href={twibbonHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex flex-wrap items-center gap-3 rounded-2xl bg-brand-blue p-4 text-white transition hover:bg-brand-blue-deep dark:hover:text-brand-navy"
+                >
+                  <span className="flex size-10 flex-none items-center justify-center rounded-xl bg-white/15">
+                    <Icon name="image" size={20} />
+                  </span>
+                  <span className="flex min-w-0 flex-[1_1_200px] flex-col">
+                    <span className="text-sm font-bold">Langkah pertama: pasang twibbon</span>
+                    <span className="text-[13px] text-white/80">Buat twibbon-mu, posting di Instagram, lalu kembali ke sini.</span>
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-[13px] font-bold">
+                    Buka twibbon <Icon name="arrowUpRight" size={16} />
+                  </span>
+                </a>
                 {freeSubmissionError && <p role="alert" className="rounded-xl bg-danger-soft p-3 text-sm text-danger">{freeSubmissionError}</p>}
+                {!freeConfig && (
+                  <p role="alert" className="rounded-xl bg-warning-soft p-3 text-sm text-warning">
+                    {freeConfigError || "Memuat event dan persyaratan Gratis…"}
+                  </p>
+                )}
                 <div className="flex flex-col gap-3">
                   {freeConfig?.requirements.map((r, idx) => {
                     const files = proofs[r.id] ?? [];
@@ -355,6 +428,7 @@ export function RegistrationWizard({ twibbonUrl = "" }: { twibbonUrl?: string })
                     const done = prior?.status === "APPROVED" || (isResubmission && prior?.status !== "REJECTED") || reqDone(r);
                     const canReplace = !freeConfig.existingRegistration || (isResubmission && prior?.status === "REJECTED");
                     const max = r.minFiles;
+                    const action = freeRequirements.find((item) => item.title === r.title);
                     return (
                       <div
                         key={r.id}
@@ -375,9 +449,19 @@ export function RegistrationWizard({ twibbonUrl = "" }: { twibbonUrl?: string })
                           <span className="flex min-w-0 flex-[1_1_200px] flex-col gap-0.5">
                             <span className="text-sm font-semibold">{r.title}</span>
                             <span className="text-xs leading-relaxed text-ink-muted">{r.description}</span>
+                            {action?.actionUrl && (
+                              <a
+                                href={action.title === "Upload Twibbon" ? twibbonHref : action.actionUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 self-start text-xs font-bold text-brand-blue-deep underline underline-offset-2"
+                              >
+                                {action.actionLabel} <Icon name="arrowUpRight" size={13} />
+                              </a>
+                            )}
                             {prior && <span className="text-xs font-semibold text-ink-muted">Status bukti: {prior.status === "APPROVED" ? "Disetujui" : prior.status === "REJECTED" ? "Perlu unggah ulang" : "Sudah terkirim"}{prior.reviewNote ? ` · ${prior.reviewNote}` : ""}</span>}
                             <span className="text-xs text-ink-muted">
-                              JPG/PNG · maks. 2 MB
+                              JPG/PNG/WebP · maks. 4 MB
                               {r.minFiles > 1 && (
                                 <>
                                   {" "}
@@ -405,11 +489,6 @@ export function RegistrationWizard({ twibbonUrl = "" }: { twibbonUrl?: string })
                                 }}
                               />
                             </label>
-                          )}
-                          {r.title === "Upload Twibbon" && twibbonUrl && (
-                            <a href={twibbonUrl} target="_blank" rel="noopener noreferrer" className="w-fit text-xs font-semibold text-brand-blue-deep underline underline-offset-2">
-                              Buka link Twibbon resmi
-                            </a>
                           )}
                         </div>
                         {files.length > 0 && (

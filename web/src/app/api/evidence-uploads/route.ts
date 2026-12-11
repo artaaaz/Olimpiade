@@ -48,7 +48,11 @@ export async function POST(request: NextRequest) {
     },
     include: { competition: true },
   });
-  if (!requirement || !requirement.competition.freeRegistrationEnabled || !isRegistrationOpen(requirement.competition)) {
+  // Setelah pendaftaran ditutup, peserta yang buktinya ditolak tetap boleh mengunggah pengganti.
+  const canFixRejected = requirement
+    ? Boolean(await db.registration.findFirst({ where: { userId: actor.id, competitionId, registrationType: "FREE", status: "REJECTED" }, select: { id: true } }))
+    : false;
+  if (!requirement || !requirement.competition.freeRegistrationEnabled || (!isRegistrationOpen(requirement.competition) && !canFixRejected)) {
     return Response.json({ error: { code: "INVALID_STATE", message: "Syarat upload tidak tersedia untuk event ini." } }, { status: 409 });
   }
 

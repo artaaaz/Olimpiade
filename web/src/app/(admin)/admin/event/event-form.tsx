@@ -43,6 +43,10 @@ export function blankEvent(id: string): AdminEvent {
     vipPrice: 30000,
     vipIncluded: 5,
     vipExtra: 10000,
+    kisiQuota: 300,
+    kisiVip: 2,
+    kisiFree: 1,
+    kisiGranted: 0,
     maxFree: 5,
     maxVip: 10,
     freeMode: "REVIEW",
@@ -166,6 +170,7 @@ export function EventForm({
     if (!d.regOpen || !d.regClose || d.regOpen >= d.regClose) e.period = "Pembukaan harus sebelum penutupan.";
     if (d.vipPrice < 0) e.vipPrice = "Harga tidak boleh negatif.";
     if (d.vipExtra < 0) e.vipExtra = "Harga tidak boleh negatif.";
+    if (d.kisiQuota < d.kisiGranted) e.kisiQuota = `Minimal ${d.kisiGranted} (sudah diberikan).`;
     if (d.vipIncluded < 0 || d.vipIncluded > d.maxVip) e.vipIncluded = `Isi 0–${d.maxVip} mapel.`;
     const maxAllowed = Math.max(1, d.subjects.length || 20);
     if (d.maxFree < 1 || d.maxFree > maxAllowed || d.maxVip < 1 || d.maxVip > maxAllowed)
@@ -358,6 +363,54 @@ export function EventForm({
                 </span>
               )}
             </Field>
+          </div>
+          <div className="flex flex-col gap-3 rounded-2xl border border-line-soft p-4">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <span className="text-sm font-semibold">Sub-event kisi-kisi gratis</span>
+              <span className="text-xs text-ink-muted">
+                Sudah diberikan ke <b className="tabular text-ink">{d.kisiGranted}</b> peserta · sisa{" "}
+                <b className="tabular text-ink">{Math.max(0, d.kisiQuota - d.kisiGranted)}</b>
+              </span>
+            </div>
+            <div className="grid gap-4 sm:grid-cols-3">
+              <Field label="Kuota pendaftar pertama" hint={err("kisiQuota") || "Pendaftar aktif terawal yang dapat kisi-kisi"}>
+                {(id) => (
+                  <TextInput
+                    id={id}
+                    type="number"
+                    min={d.kisiGranted}
+                    value={d.kisiQuota}
+                    onChange={(ev) => setD({ ...d, kisiQuota: Number(ev.target.value) })}
+                  />
+                )}
+              </Field>
+              <Field label="Jatah mapel VIP">
+                {(id) => (
+                  <TextInput
+                    id={id}
+                    type="number"
+                    min={0}
+                    value={d.kisiVip}
+                    onChange={(ev) => setD({ ...d, kisiVip: Number(ev.target.value) })}
+                  />
+                )}
+              </Field>
+              <Field label="Jatah mapel Gratis">
+                {(id) => (
+                  <TextInput
+                    id={id}
+                    type="number"
+                    min={0}
+                    value={d.kisiFree}
+                    onChange={(ev) => setD({ ...d, kisiFree: Number(ev.target.value) })}
+                  />
+                )}
+              </Field>
+            </div>
+            <span className="text-xs text-ink-muted">
+              Kuota dinaikkan → pendaftar aktif berikutnya otomatis ikut dapat. Kuota tidak bisa diturunkan di bawah jumlah
+              yang sudah diberikan.
+            </span>
           </div>
           {!isNew && (d.vipPrice !== initial.vipPrice || d.vipExtra !== initial.vipExtra || d.vipIncluded !== initial.vipIncluded) && (
             <Note tone="warning">
