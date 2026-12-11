@@ -1,0 +1,50 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  hasRequiredEvidence,
+  FREE_EVIDENCE_RULES,
+  isCurrentFreeEvidenceConfiguration,
+  isVipEarlyEligible,
+  nextVipOrdinal,
+  VIP_EARLY_BENEFIT_LIMIT,
+  VIP_INITIAL_LOYALTY_POINTS,
+} from "../src/server/modules/registrations/policies.ts";
+import { vipAddonPrice, vipTotal } from "../src/lib/pricing.ts";
+
+test("VIP includes 5 subjects and each extra subject costs Rp10.000", () => {
+  const pricing = { vipPrice: 30000, vipIncludedSubjects: 5, vipExtraSubjectPrice: 10000 };
+  assert.equal(vipTotal(1, pricing), 30000);
+  assert.equal(vipTotal(5, pricing), 30000);
+  assert.equal(vipTotal(6, pricing), 40000);
+  assert.equal(vipTotal(10, pricing), 80000);
+  assert.equal(vipAddonPrice(5, 1, pricing), 10000);
+  assert.equal(vipAddonPrice(3, 2, pricing), 0);
+  assert.equal(vipAddonPrice(4, 3, pricing), 20000);
+});
+
+test("the VIP early benefit is limited to ordinals 1 through 300", () => {
+  assert.equal(VIP_EARLY_BENEFIT_LIMIT, 300);
+  assert.equal(isVipEarlyEligible(1), true);
+  assert.equal(isVipEarlyEligible(300), true);
+  assert.equal(isVipEarlyEligible(301), false);
+  assert.equal(isVipEarlyEligible(0), false);
+});
+
+test("VIP ordinal advances from allocation history, including inactive registrations", () => {
+  assert.equal(nextVipOrdinal(null), 1);
+  assert.equal(nextVipOrdinal(42), 43);
+});
+
+test("VIP welcome points are configured as two and required evidence honors file counts", () => {
+  assert.equal(VIP_INITIAL_LOYALTY_POINTS, 2);
+  assert.equal(hasRequiredEvidence(5, 5), true);
+  assert.equal(hasRequiredEvidence(4, 5), false);
+  assert.equal(hasRequiredEvidence(0, 1), false);
+});
+
+test("FREE evidence configuration must match the ordered five requirements and file counts", () => {
+  const configured = FREE_EVIDENCE_RULES.map((item, index) => ({ ...item, sortOrder: index + 1 }));
+  assert.equal(isCurrentFreeEvidenceConfiguration(configured), true);
+  assert.equal(isCurrentFreeEvidenceConfiguration([...configured].reverse()), false);
+  assert.equal(isCurrentFreeEvidenceConfiguration(configured.map((item, index) => index === 4 ? { ...item, minFiles: 5 } : item)), false);
+});

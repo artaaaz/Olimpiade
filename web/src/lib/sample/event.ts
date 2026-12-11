@@ -21,7 +21,7 @@ export const openEvent = {
   guideUrl: "/demo/buku-panduan", // DEMO; file resmi buku panduan: TBD panitia
 };
 
-/** Syarat jalur Gratis (sama dengan seed free_requirements). minFiles = jumlah bukti minimal. */
+/** Syarat jalur Gratis (sama dengan seed free_requirements & FREE_EVIDENCE_RULES). minFiles = jumlah bukti minimal. */
 export const freeRequirements: {
   id: string;
   title: string;
@@ -32,40 +32,40 @@ export const freeRequirements: {
   actionLabel?: string;
 }[] = [
   {
+    id: "follow",
+    title: "Follow Instagram",
+    desc: "Ikuti akun Instagram resmi @aksarachampion, lalu unggah tangkapan layar yang menunjukkan akun sudah diikuti.",
+    minFiles: 1,
+    actionUrl: "https://instagram.com/aksarachampion",
+    actionLabel: "Buka Instagram",
+  },
+  {
     id: "twibbon",
-    title: "Upload twibbon",
+    title: "Upload Twibbon",
     desc: "Pasang twibbon resmi Aksara Champion di Instagram, lalu unggah tangkapan layar postingannya.",
     minFiles: 1,
     actionUrl: "/twibbon",
     actionLabel: "Buat twibbon",
   },
   {
-    id: "follow",
-    title: "Follow Instagram @aksarachampion",
-    desc: "Ikuti akun Instagram resmi, lalu unggah tangkapan layar profil yang sudah di-follow.",
-    minFiles: 1,
-    actionUrl: "https://instagram.com/aksarachampion",
-    actionLabel: "Buka Instagram",
-  },
-  {
-    id: "komen",
-    title: "Komentar & tag teman di postingan",
-    desc: "Komentar di postingan resmi sambil menandai (tag) minimal 5 teman, lalu unggah tangkapan layarnya.",
+    id: "tag",
+    title: "Komen dan ajak minimal tag 5 teman di komentar",
+    desc: "Tulis komentar pada postingan resmi dan tag minimal 5 teman. Unggah tangkapan layar komentar yang terlihat.",
     minFiles: 1,
     actionUrl: "https://instagram.com/aksarachampion",
     actionLabel: "Buka postingan",
   },
   {
-    id: "grup",
-    title: "Share ke minimal 3 grup",
-    desc: "Bagikan info lomba ke minimal 3 grup (WhatsApp/Telegram/dll.). Unggah 1 tangkapan layar per grup.",
-    minFiles: 3,
+    id: "story",
+    title: "Share poster ke Instagram Story",
+    desc: "Bagikan poster resmi ke Instagram Story, lalu unggah tangkapan layar story yang sudah tayang.",
+    minFiles: 1,
   },
   {
-    id: "story",
-    title: "Upload Instagram Story",
-    desc: "Bagikan poster/twibbon ke Instagram Story, lalu unggah tangkapan layar story-nya.",
-    minFiles: 1,
+    id: "grup",
+    title: "Share poster ke 3 grup",
+    desc: "Bagikan poster/informasi lomba ke 3 grup WhatsApp, Telegram, atau lainnya. Unggah satu tangkapan layar untuk setiap grup.",
+    minFiles: 3,
   },
 ];
 

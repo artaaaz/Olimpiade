@@ -6,6 +6,7 @@ import { formatRupiah, openEvent } from "@/lib/sample/event";
 import { GuideCard, SubjectsByLevel } from "./event-interactive";
 import { MySubjectsCard } from "./my-subjects-card";
 import { Breadcrumb, Steps } from "./steps";
+import { ParticipantAgenda } from "./participant-agenda";
 
 export const metadata: Metadata = { title: "Pilih Event" };
 
@@ -29,6 +30,8 @@ export default function EventPage() {
           { label: "Jenis pendaftaran", state: "next" },
         ]}
       />
+
+      <ParticipantAgenda />
 
       <section className="grid items-stretch gap-5 xl:grid-cols-[2fr_1fr]">
         <article className="flex flex-col overflow-hidden rounded-3xl border border-line bg-surface">
@@ -61,8 +64,8 @@ export default function EventPage() {
                   <span className="tabular text-lg font-semibold">Rp0</span>
                 </span>
                 <span className="text-[13px] leading-normal text-ink-muted">
-                  {openEvent.maxSubjects} mapel. Syarat: upload twibbon, follow IG, komen & tag teman, share ke
-                  minimal 3 grup, dan upload story IG. Ditinjau panitia. Tambah mapel +
+                  {openEvent.maxSubjects} mapel. Syarat: follow Instagram, unggah twibbon, tag minimal 5 teman di
+                  komentar, share poster ke Story, dan bagikan ke 3 grup. Ditinjau panitia. Tambah mapel +
                   {formatRupiah(openEvent.vipExtra)}/mapel.
                 </span>
                 <span className="mt-auto inline-flex items-center gap-1 pt-1 text-[13px] font-bold text-brand-blue-deep group-hover:underline">

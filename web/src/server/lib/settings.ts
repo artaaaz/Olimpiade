@@ -9,6 +9,7 @@ import { writeAudit } from "./audit";
  * setting (bisa diubah Super Admin), bukan konstanta di kode.
  */
 export const SETTING_DEFAULTS = {
+  "registration.twibbon_url": "",
   "exam.open_before_minutes": 30, // tombol masuk ujian aktif 30 menit sebelum mulai
   "exam.grace_seconds": 30, // DEC-33
   "exam.heartbeat_seconds": 60,
@@ -22,6 +23,9 @@ export const SETTING_DEFAULTS = {
   "ranking.winner_count": 3, // DEC-12
   "ranking.four_eyes": true, // DEC-39: penghitung ≠ penerbit ranking
   "loyalty.points_per_exam": 10, // DEC-15 (contoh, menunggu keputusan)
+  "vip.initial_loyalty_points": 2,
+  "vip.early_benefit_limit": 300,
+  "vip.max_subjects": 1,
 } as const;
 
 export type SettingKey = keyof typeof SETTING_DEFAULTS;

@@ -373,6 +373,7 @@ export function SidePanel({
   children,
   footer,
   wide = false,
+  centered = false,
 }: {
   open: boolean;
   onClose: () => void;
@@ -381,6 +382,7 @@ export function SidePanel({
   children: ReactNode;
   footer?: ReactNode;
   wide?: boolean;
+  centered?: boolean;
 }) {
   const ref = useDialog(open, onClose);
   return (
@@ -388,14 +390,16 @@ export function SidePanel({
       ref={ref}
       onClick={(e) => e.target === ref.current && onClose()}
       className={cx(
-        "m-0 ml-auto h-dvh max-h-dvh w-full bg-transparent p-2 backdrop:bg-brand-navy/30 backdrop:backdrop-blur-sm sm:p-3",
-        wide ? "max-w-[720px]" : "max-w-[520px]",
+        centered
+          ? "m-auto h-[min(92dvh,900px)] max-h-[92dvh] w-[calc(100%-1rem)] bg-transparent p-2 backdrop:bg-brand-navy/12 backdrop:backdrop-blur-none sm:w-[calc(100%-1.5rem)] sm:p-3"
+          : "m-0 ml-auto h-dvh max-h-dvh w-full bg-transparent p-2 backdrop:bg-brand-navy/30 backdrop:backdrop-blur-sm sm:p-3",
+        centered ? (wide ? "max-w-[720px]" : "max-w-[520px]") : (wide ? "max-w-[720px]" : "max-w-[520px]"),
       )}
     >
       {open && (
         <motion.div
-          initial={{ x: 40, opacity: 0 }}
-          animate={{ x: 0, opacity: 1 }}
+          initial={centered ? { scale: 0.98, opacity: 0 } : { x: 40, opacity: 0 }}
+          animate={centered ? { scale: 1, opacity: 1 } : { x: 0, opacity: 1 }}
           transition={{ type: "spring", stiffness: 380, damping: 36 }}
           className="flex h-full flex-col overflow-hidden rounded-[28px] bg-surface shadow-2xl"
         >

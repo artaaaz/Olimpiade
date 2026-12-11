@@ -101,9 +101,18 @@ enum SubmissionStatus {
   REJECTED
 }
 
+enum VipBenefitAccessStatus {
+  NOT_ELIGIBLE
+  WAITING_MATERIAL
+  GRANTED
+  REVOKED
+}
+
 enum PaymentStatus {
   PENDING
   PROCESSING
+  PENDING_VERIFICATION
+  REJECTED
   PAID
   FAILED
   EXPIRED
@@ -249,15 +258,16 @@ model User {
   createdAt          DateTime   @default(now()) @map("created_at") @db.Timestamptz
   updatedAt          DateTime   @updatedAt @map("updated_at") @db.Timestamptz
 
-  profile       ParticipantProfile?
-  sessions      UserSession[]
-  authTokens    AuthToken[]
-  registrations Registration[]       @relation("RegistrationOwner")
-  examSessions  ExamSession[]
-  certificates  Certificate[]
-  notifications Notification[]
-  loyalty       LoyaltyTransaction[] @relation("LoyaltyOwner")
-  rankings      RankingResult[]
+  profile          ParticipantProfile?
+  sessions         UserSession[]
+  authTokens       AuthToken[]
+  registrations    Registration[]       @relation("RegistrationOwner")
+  vipEarlyBenefits VipEarlyBenefit[]
+  examSessions     ExamSession[]
+  certificates     Certificate[]
+  notifications    Notification[]
+  loyalty          LoyaltyTransaction[] @relation("LoyaltyOwner")
+  rankings         RankingResult[]
 
   // Jejak aktor staf
   competitionsCreated   Competition[]                       @relation("CompetitionCreatedBy")
@@ -275,6 +285,10 @@ model User {
   loyaltyCreated        LoyaltyTransaction[]                @relation("LoyaltyCreatedBy")
   auditLogs             AuditLog[]
   settingsUpdated       Setting[]
+  evidenceHistory       RegistrationEvidenceHistory[] @relation("EvidenceHistoryActor")
+  calendarCreated       CalendarAgenda[]               @relation("CalendarCreatedBy")
+  calendarUpdated       CalendarAgenda[]               @relation("CalendarUpdatedBy")
+  paymentHistory        PaymentStatusHistory[]         @relation("PaymentHistoryActor")
 
   @@index([role, status])
   @@map("users")
@@ -408,6 +422,7 @@ model Competition {
   freeRegistrationEnabled Boolean              @default(true) @map("free_registration_enabled")
   vipRegistrationEnabled  Boolean              @default(true) @map("vip_registration_enabled")
   guidebookFileKey        String?              @map("guidebook_file_key")
+  vipMaterialFileKey      String?              @map("vip_material_file_key")
   termsText               String?              @map("terms_text")
   paymentExpiryMinutes    Int                  @default(60) @map("payment_expiry_minutes")
   createdById             String?              @map("created_by") @db.Uuid
@@ -511,10 +526,11 @@ model Registration {
   createdAt          DateTime           @default(now()) @map("created_at") @db.Timestamptz
   updatedAt          DateTime           @updatedAt @map("updated_at") @db.Timestamptz
 
-  subjects    RegistrationSubject[]
-  kisiClaims  KisiClaim[]
-  submissions RegistrationRequirementSubmission[]
-  payments    Payment[]
+  subjects        RegistrationSubject[]
+  kisiClaims      KisiClaim[]
+  submissions     RegistrationRequirementSubmission[]
+  payments        Payment[]
+  vipEarlyBenefit VipEarlyBenefit?
 
   @@unique([userId, competitionId])
   @@index([competitionId, status, registrationType])
@@ -573,9 +589,49 @@ model RegistrationRequirementSubmission {
   reviewNote        String?          @map("review_note")
   createdAt         DateTime         @default(now()) @map("created_at") @db.Timestamptz
   updatedAt         DateTime         @updatedAt @map("updated_at") @db.Timestamptz
+  history           RegistrationEvidenceHistory[]
 
   @@unique([registrationId, freeRequirementId])
   @@map("registration_requirement_submissions")
+}
+
+/// Slot ordinal VIP lintas event; satu baris per pendaftaran VIP yang berhasil.
+model VipEarlyBenefit {
+  id             String       @id @default(uuid(7)) @db.Uuid
+  userId         String       @map("user_id") @db.Uuid
+  user           User         @relation(fields: [userId], references: [id], onDelete: Restrict)
+  registrationId String       @unique @map("registration_id") @db.Uuid
+  registration   Registration @relation(fields: [registrationId], references: [id], onDelete: Restrict)
+  ordinal        Int          @unique
+  eligible       Boolean
+  benefitType    String       @default("EARLY_VIP_GUIDEBOOK") @map("benefit_type")
+  accessStatus   VipBenefitAccessStatus @default(NOT_ELIGIBLE) @map("access_status")
+  materialRef    String?      @map("material_ref")
+  grantedAt      DateTime?    @map("granted_at") @db.Timestamptz
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([userId, createdAt])
+  @@index([eligible, ordinal])
+  @@map("vip_early_benefits")
+}
+
+/// Riwayat immutable unggah ulang dan keputusan admin untuk tiap syarat Gratis.
+model RegistrationEvidenceHistory {
+  id           String                              @id @default(uuid(7)) @db.Uuid
+  submissionId String                              @map("submission_id") @db.Uuid
+  submission   RegistrationRequirementSubmission  @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  actorUserId  String?                             @map("actor_user_id") @db.Uuid
+  actor        User?                               @relation("EvidenceHistoryActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+  action       String
+  previousStatus SubmissionStatus?                @map("previous_status")
+  status       SubmissionStatus?
+  fileKeys     String[]                            @default([]) @map("file_keys")
+  note         String?
+  createdAt    DateTime                            @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([submissionId, createdAt])
+  @@index([actorUserId, createdAt])
+  @@map("registration_evidence_history")
 }
 
 // ------------------------------------------------- M-07 PEMBAYARAN ----------
@@ -602,17 +658,80 @@ model Payment {
   verifiedById          String?                    @map("verified_by") @db.Uuid
   verifiedBy            User?                      @relation("PaymentVerifiedBy", fields: [verifiedById], references: [id], onDelete: Restrict)
   manualProofFileKey    String?                    @map("manual_proof_file_key")
+  manualProofUploadedAt DateTime?                  @map("manual_proof_uploaded_at") @db.Timestamptz
+  manualProofUploadKey  String?                    @map("manual_proof_upload_key")
   failureReason         String?                    @map("failure_reason")
   idempotencyKey        String                     @unique @map("idempotency_key")
   createdAt             DateTime                   @default(now()) @map("created_at") @db.Timestamptz
   updatedAt             DateTime                   @updatedAt @map("updated_at") @db.Timestamptz
 
   webhooks      PaymentWebhook[]
+  statusHistory PaymentStatusHistory[]
   addedSubjects RegistrationSubject[]
 
   @@index([registrationId])
   @@index([createdAt])
   @@map("payments")
+}
+
+model PaymentStatusHistory {
+  id          String       @id @default(uuid(7)) @db.Uuid
+  paymentId   String       @map("payment_id") @db.Uuid
+  payment     Payment      @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  actorUserId String?      @map("actor_user_id") @db.Uuid
+  actor       User?        @relation("PaymentHistoryActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+  previous    PaymentStatus?
+  status      PaymentStatus
+  method      PaymentVerificationMethod? @map("method")
+  note        String?
+  createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([paymentId, createdAt])
+  @@index([actorUserId, createdAt])
+  @@map("payment_status_history")
+}
+
+enum CalendarAgendaCategory {
+  REGISTRATION_OPENING
+  REGISTRATION_CLOSING
+  PAYMENT_PERIOD
+  SUBJECT_SELECTION
+  PARTICIPANT_ANNOUNCEMENT
+  COMPETITION_EXAM
+  RESULT_ANNOUNCEMENT
+  CERTIFICATE_DISTRIBUTION
+  OTHER
+}
+
+enum CalendarAgendaStatus {
+  SCHEDULED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+model CalendarAgenda {
+  id          String                 @id @default(uuid(7)) @db.Uuid
+  title       String
+  category    CalendarAgendaCategory
+  startAt     DateTime               @map("start_at") @db.Timestamptz
+  endAt       DateTime               @map("end_at") @db.Timestamptz
+  description String?
+  status      CalendarAgendaStatus   @default(SCHEDULED)
+  audience    String                 @default("INTERNAL")
+  note        String?
+  timezone    String                 @default("Asia/Jakarta")
+  createdById String                 @map("created_by") @db.Uuid
+  createdBy   User                   @relation("CalendarCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  updatedById String                 @map("updated_by") @db.Uuid
+  updatedBy   User                   @relation("CalendarUpdatedBy", fields: [updatedById], references: [id], onDelete: Restrict)
+  createdAt   DateTime               @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt   DateTime               @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@index([startAt, endAt])
+  @@index([category, startAt])
+  @@index([audience, status, startAt])
+  @@map("calendar_agendas")
 }
 
 /// 5.14 payment_webhooks — log mentah notifikasi provider + hasil verifikasi signature.

@@ -1,10 +1,15 @@
 import { defineConfig } from "prisma/config";
 
-// Prisma tidak memuat .env otomatis; muat .env.local bila ada (Node ≥ 20.12).
+// Prisma tidak memuat file env otomatis. .env.local memiliki prioritas atas .env.
 try {
   process.loadEnvFile(".env.local");
 } catch {
-  // .env.local tidak ada: pakai environment variable dari sistem.
+  // .env.local tidak ada; lanjutkan ke .env.
+}
+try {
+  process.loadEnvFile(".env");
+} catch {
+  // File .env opsional; gunakan environment variable dari sistem.
 }
 
 export default defineConfig({

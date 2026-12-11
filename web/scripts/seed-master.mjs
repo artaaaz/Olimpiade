@@ -9,13 +9,19 @@
 import { randomBytes } from "node:crypto";
 import pg from "pg";
 
-try {
-  process.loadEnvFile(".env.local");
-} catch {
-  // pakai environment sistem
+for (const envFile of [".env.local", ".env"]) {
+  try {
+    process.loadEnvFile(envFile);
+  } catch {
+    // Gunakan environment yang tersedia bila file lokal tidak ada.
+  }
+}
+if (process.env.NODE_ENV === "production") {
+  console.error("Seeder master berisi konfigurasi event provisional dan tidak boleh dijalankan di production.");
+  process.exit(1);
 }
 if (!process.env.DATABASE_URL) {
-  console.error("Isi DATABASE_URL di .env.local");
+  console.error("Isi DATABASE_URL di .env.local, .env, atau environment sistem.");
   process.exit(1);
 }
 
@@ -141,11 +147,12 @@ try {
     await client.query(`DELETE FROM free_requirements WHERE competition_id = $1`, [competitionId]);
     // Tautan resmi (twibbon/IG) masih contoh — ganti dengan tautan dari panitia (dapat diubah di admin).
     const reqs = [
-      ["Upload twibbon", "Pasang twibbon resmi Aksara Champion di Instagram, lalu unggah tangkapan layar postingannya.", 1, "/twibbon", "Buat twibbon"],
-      ["Follow Instagram @aksarachampion", "Ikuti akun Instagram resmi, lalu unggah tangkapan layar profil yang sudah di-follow.", 1, "https://instagram.com/aksarachampion", "Buka Instagram"],
-      ["Komentar & tag teman di postingan", "Komentar di postingan resmi sambil menandai (tag) minimal 5 teman, lalu unggah tangkapan layarnya.", 1, "https://instagram.com/aksarachampion", "Buka postingan"],
-      ["Share ke minimal 3 grup", "Bagikan info lomba ke minimal 3 grup (WhatsApp/Telegram/dll.). Unggah 1 tangkapan layar per grup.", 3, null, null],
-      ["Upload Instagram Story", "Bagikan poster/twibbon ke Instagram Story, lalu unggah tangkapan layar story-nya.", 1, null, null],
+      // Judul & urutan harus sama dengan FREE_EVIDENCE_RULES (registrations/policies.ts).
+      ["Follow Instagram", "Ikuti akun Instagram resmi @aksarachampion, lalu unggah tangkapan layar yang menunjukkan akun sudah diikuti.", 1, "https://instagram.com/aksarachampion", "Buka Instagram"],
+      ["Upload Twibbon", "Pasang twibbon resmi Aksara Champion di Instagram, lalu unggah tangkapan layar postingannya.", 1, "/twibbon", "Buat twibbon"],
+      ["Komen dan ajak minimal tag 5 teman di komentar", "Tulis komentar pada postingan resmi dan tag minimal 5 teman. Unggah tangkapan layar komentar yang terlihat.", 1, "https://instagram.com/aksarachampion", "Buka postingan"],
+      ["Share poster ke Instagram Story", "Bagikan poster resmi ke Instagram Story, lalu unggah tangkapan layar story yang sudah tayang.", 1, null, null],
+      ["Share poster ke 3 grup", "Bagikan poster/informasi lomba ke 3 grup WhatsApp, Telegram, atau lainnya. Unggah satu tangkapan layar untuk setiap grup.", 3, null, null],
     ];
     for (const [i, [title, description, minFiles, actionUrl, actionLabel]] of reqs.entries()) {
       await client.query(

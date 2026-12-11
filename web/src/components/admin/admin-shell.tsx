@@ -163,7 +163,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
 
   return (
     <ToastProvider>
-      <div className="flex min-h-screen w-full gap-4 bg-[#e9ebf3] p-2 sm:p-3 lg:gap-5">
+      <div className="flex min-h-screen w-full gap-4 bg-canvas p-2 sm:p-3 lg:gap-5">
         {/* Sidebar desktop */}
         <motion.aside
           aria-label="Menu admin"

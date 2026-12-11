@@ -1,0 +1,92 @@
+import { NextRequest } from "next/server";
+import { z } from "zod";
+import { getCurrentActor, STAFF_ROLES } from "@/server/auth/session";
+import { db } from "@/server/db";
+
+const VIP_EARLY_LIMIT = 300;
+
+const querySchema = z.object({
+  eligible: z.enum(["true", "false"]).default("true"),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(25),
+  q: z.string().trim().max(100).optional(),
+});
+
+export async function GET(request: NextRequest) {
+  const actor = await getCurrentActor();
+  if (!actor) {
+    return Response.json(
+      { error: { code: "UNAUTHENTICATED", message: "Silakan masuk terlebih dahulu." } },
+      { status: 401 },
+    );
+  }
+  if (!STAFF_ROLES.includes(actor.role)) {
+    return Response.json(
+      { error: { code: "FORBIDDEN", message: "Akses khusus admin." } },
+      { status: 403 },
+    );
+  }
+
+  try {
+  const filters = querySchema.parse(Object.fromEntries(request.nextUrl.searchParams.entries()));
+  const [activeVipAccounts, total, rows, competitions] = await Promise.all([
+    db.registration.groupBy({
+      by: ["userId"],
+      where: { registrationType: "VIP", status: "ACTIVE" },
+    }),
+    db.vipEarlyBenefit.count({
+      where: {
+        eligible: filters.eligible === "true",
+        ...(filters.q ? { user: { OR: [
+          { name: { contains: filters.q, mode: "insensitive" } },
+          { email: { contains: filters.q, mode: "insensitive" } },
+        ] } } : {}),
+      },
+    }),
+    db.vipEarlyBenefit.findMany({
+      where: {
+        eligible: filters.eligible === "true",
+        ...(filters.q ? { user: { OR: [
+          { name: { contains: filters.q, mode: "insensitive" } },
+          { email: { contains: filters.q, mode: "insensitive" } },
+        ] } } : {}),
+      },
+      orderBy: { ordinal: "asc" },
+      include: {
+        user: { select: { id: true, name: true, email: true } },
+        registration: {
+          select: {
+            id: true,
+            activatedAt: true,
+            competition: { select: { id: true, name: true } },
+          },
+        },
+      },
+      skip: (filters.page - 1) * filters.pageSize,
+      take: filters.pageSize,
+    }),
+    db.competition.findMany({
+      where: { vipRegistrationEnabled: true },
+      orderBy: [{ status: "asc" }, { name: "asc" }],
+      select: { id: true, name: true, vipMaterialFileKey: true },
+    }),
+  ]);
+
+  return Response.json({
+    totalVip: activeVipAccounts.length,
+    quota: VIP_EARLY_LIMIT,
+    remaining: Math.max(0, VIP_EARLY_LIMIT - activeVipAccounts.length),
+    eligible: filters.eligible === "true",
+    total,
+    page: filters.page,
+    pageSize: filters.pageSize,
+    rows,
+    competitions,
+  });
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      return Response.json({ error: { code: "VALIDATION", message: "Filter VIP tidak valid." } }, { status: 422 });
+    }
+    return Response.json({ error: { code: "INTERNAL", message: "Gagal memuat daftar benefit VIP." } }, { status: 500 });
+  }
+}
