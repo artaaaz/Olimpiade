@@ -19,7 +19,7 @@ function subscribe(cb: () => void) {
 const isDark = () => document.documentElement.classList.contains("dark");
 
 /** Tombol bulat ganti tema terang ↔ gelap (tersimpan di perangkat). */
-export function ThemeToggle() {
+export function ThemeToggle({ className }: { className?: string } = {}) {
   const dark = useSyncExternalStore(subscribe, isDark, () => false);
 
   function toggle() {
@@ -37,9 +37,12 @@ export function ThemeToggle() {
       onClick={toggle}
       aria-label={dark ? "Ganti ke mode terang" : "Ganti ke mode gelap"}
       title={dark ? "Mode terang" : "Mode gelap"}
-      className="relative flex size-11 items-center justify-center rounded-full border border-black/[0.07] bg-surface text-ink transition hover:bg-canvas active:scale-95 dark:border-white/10"
+      className={
+        className ??
+        "relative flex size-11 items-center justify-center rounded-full border border-black/[0.07] bg-surface text-ink transition hover:bg-canvas active:scale-95 dark:border-white/10"
+      }
     >
-      <Icon name={dark ? "sun" : "moon"} />
+      <Icon name={dark ? "sun" : "moon"} size={className ? 18 : undefined} />
     </button>
   );
 }
