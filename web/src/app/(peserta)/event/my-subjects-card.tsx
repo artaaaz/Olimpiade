@@ -1,6 +1,10 @@
 "use client";
 
 import Link from "next/link";
+import { useState } from "react";
+import { AddSubjects } from "./add-subjects";
+import { resetAddedSubjects } from "@/lib/demo/added-subjects";
+import { resetDemoPayments } from "@/lib/demo/payments";
 import { Icon } from "@/components/ui/icon";
 import { Badge, cx } from "@/components/ui/primitives";
 import { useAddedSubjects } from "@/lib/demo/added-subjects";
@@ -17,9 +21,11 @@ export function MySubjectsCard() {
   const all = [...baseSubjectNames, ...added];
   const { totalPaid: paid, pendingCount } = useVipStatus();
   const room = openEvent.maxSubjectsVip - all.length;
+  const [adding, setAdding] = useState(false);
 
   return (
     <section
+      id="mapel-kamu"
       aria-labelledby="my-subjects-title"
       className="flex flex-col gap-4 rounded-3xl border-2 border-brand-blue bg-surface p-5 sm:p-6"
     >
@@ -47,13 +53,14 @@ export function MySubjectsCard() {
             )}
           </span>
         </div>
-        {room > 0 && (
-          <Link
-            href="/kompetisi#add-subjects-title"
+        {room > 0 && !adding && (
+          <button
+            type="button"
+            onClick={() => setAdding(true)}
             className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-brand-blue px-4 text-[13px] font-bold text-white transition hover:bg-brand-blue-deep dark:hover:text-brand-navy"
           >
             <Icon name="plus" size={16} /> Tambah mapel (+{formatRupiah(openEvent.vipExtra)}/mapel)
-          </Link>
+          </button>
         )}
       </div>
       <ul className="flex flex-wrap gap-2">
@@ -74,6 +81,19 @@ export function MySubjectsCard() {
           );
         })}
       </ul>
+      {adding && <AddSubjects onClose={() => setAdding(false)} />}
+      {added.length > 0 && !adding && (
+        <button
+          type="button"
+          onClick={() => {
+            resetAddedSubjects();
+            resetDemoPayments();
+          }}
+          className="self-start text-xs font-semibold text-ink-muted underline underline-offset-2 hover:text-ink"
+        >
+          Reset demo (hapus mapel tambahan)
+        </button>
+      )}
     </section>
   );
 }

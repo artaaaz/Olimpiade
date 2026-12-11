@@ -5,7 +5,9 @@ import { RegistrationWizard } from "./registration-wizard";
 
 export const metadata: Metadata = { title: "Pendaftaran" };
 
-export default function DaftarPage() {
+export default async function DaftarPage({ searchParams }: PageProps<"/event/daftar">) {
+  const { jenis } = await searchParams;
+  const initialType = jenis === "gratis" ? "FREE" : "VIP";
   return (
     <>
       <header className="flex flex-col gap-1">
@@ -21,7 +23,7 @@ export default function DaftarPage() {
         </h1>
       </header>
 
-      <RegistrationWizard />
+      <RegistrationWizard key={initialType} initialType={initialType} />
     </>
   );
 }

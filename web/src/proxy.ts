@@ -20,6 +20,7 @@ export const config = {
     "/event/:path*",
     "/kompetisi/:path*",
     "/pembayaran/:path*",
+    "/twibbon/:path*",
     "/hasil/:path*",
     "/merchandise/:path*",
     "/loyalti/:path*",

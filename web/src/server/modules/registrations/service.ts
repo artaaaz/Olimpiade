@@ -9,6 +9,7 @@ import { isRegistrationOpen } from "@/server/modules/competitions/service";
 import { notify } from "@/server/modules/notifications/service";
 import { getProfile, isProfileComplete } from "@/server/modules/profile/service";
 import { vipTotal, type VipPricing } from "@/lib/pricing";
+import { grantKisiSlots } from "@/server/modules/kisi/service";
 
 /**
  * FC-04 Pendaftaran event.
@@ -134,6 +135,7 @@ export async function register(actor: Actor, raw: unknown) {
       });
     }
 
+    if (status === "ACTIVE") await grantKisiSlots(tx, c.id);
     await writeAudit(tx, { actor, action: "REGISTRATION.SUBMIT", entityType: "registrations", entityId: reg.id, after: { status, type: input.registrationType, subjects: subjectIds } });
     await notify(
       tx,
@@ -149,15 +151,17 @@ export async function register(actor: Actor, raw: unknown) {
   });
 }
 
-type PricedCompetition = { vipPrice: bigint; vipIncludedSubjects: number; vipExtraSubjectPrice: bigint };
+type PricedCompetition = { vipPrice: bigint; vipIncludedSubjects: number; vipExtraSubjectPrice: bigint; maxSubjectsFree?: number };
 
-/** Aturan harga VIP sebuah event dalam bentuk yang dipakai `@/lib/pricing`. */
-export function pricingOf(c: PricedCompetition): VipPricing {
-  return {
-    vipPrice: Number(c.vipPrice),
-    vipIncludedSubjects: c.vipIncludedSubjects,
-    vipExtraSubjectPrice: Number(c.vipExtraSubjectPrice),
-  };
+/**
+ * Aturan harga sebuah event dalam bentuk yang dipakai `@/lib/pricing`.
+ * VIP : Rp30.000 termasuk 5 mapel, +Rp10.000/mapel tambahan.
+ * FREE: Rp0 termasuk `maxSubjectsFree` mapel, +Rp10.000/mapel tambahan (dibeli setelah disetujui).
+ */
+export function pricingOf(c: PricedCompetition, type: "VIP" | "FREE" = "VIP"): VipPricing {
+  return type === "VIP"
+    ? { vipPrice: Number(c.vipPrice), vipIncludedSubjects: c.vipIncludedSubjects, vipExtraSubjectPrice: Number(c.vipExtraSubjectPrice) }
+    : { vipPrice: 0, vipIncludedSubjects: c.maxSubjectsFree ?? 5, vipExtraSubjectPrice: Number(c.vipExtraSubjectPrice) };
 }
 
 /** Total harga VIP untuk sejumlah mapel, dihitung di server (tidak percaya angka dari klien). */
@@ -171,6 +175,11 @@ export async function activateRegistration(tx: Tx, registrationId: string, now =
     where: { id: registrationId, status: { in: ["AWAITING_PAYMENT", "PENDING_REVIEW"] } },
     data: { status: "ACTIVE", activatedAt: now, subjectsLockedAt: now },
   });
+  if (res.count === 1) {
+    // Sub-event kisi-kisi: pendaftar aktif terawal dapat jatah selama kuota ada.
+    const reg = await tx.registration.findUnique({ where: { id: registrationId }, select: { competitionId: true } });
+    if (reg) await grantKisiSlots(tx, reg.competitionId);
+  }
   return res.count === 1;
 }
 

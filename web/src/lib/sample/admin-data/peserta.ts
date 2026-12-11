@@ -65,12 +65,16 @@ export type RequirementDef = {
   description: string;
   type: RequirementType;
   required: boolean;
+  /** FILE_UPLOAD: jumlah bukti minimal (mis. share ke 3 grup). */
+  minFiles?: number;
 };
 
 export type RequirementSubmission = {
   reqId: string;
   /** Nama berkas, URL, teks, atau "true" untuk checkbox. Kosong = belum diisi. */
   value: string;
+  /** Semua berkas bukti bila lebih dari satu (value = berkas pertama). */
+  files?: string[];
   submittedAt?: string;
   /** Simulasi galat "Berkas tidak dapat dimuat". */
   broken?: boolean;
@@ -145,30 +149,38 @@ export type PointEntry = { at: string; label: string; points: number };
 export const freeRequirements: RequirementDef[] = [
   {
     id: "REQ-1",
-    title: "Mengikuti Instagram @aksarachampion",
-    description: "Unggah tangkapan layar profil Instagram yang sudah mengikuti akun resmi.",
+    title: "Upload twibbon",
+    description: "Tangkapan layar postingan twibbon Aksara Champion di Instagram peserta.",
     type: "FILE_UPLOAD",
     required: true,
   },
   {
     id: "REQ-2",
-    title: "Membagikan poster ke 3 grup WhatsApp",
-    description: "Unggah tangkapan layar bukti poster dibagikan ke minimal 3 grup.",
+    title: "Follow Instagram @aksarachampion",
+    description: "Tangkapan layar profil Instagram resmi yang sudah di-follow.",
     type: "FILE_UPLOAD",
     required: true,
   },
   {
     id: "REQ-3",
-    title: "Tautan unggahan story/feed",
-    description: "Tempel tautan unggahan poster di akun media sosial peserta.",
-    type: "URL",
+    title: "Komentar & tag teman di postingan",
+    description: "Tangkapan layar komentar di postingan resmi yang menandai teman.",
+    type: "FILE_UPLOAD",
     required: true,
   },
   {
     id: "REQ-4",
-    title: "Pernyataan data benar",
-    description: "Peserta menyatakan data yang diisi benar dan bersedia mengikuti tata tertib.",
-    type: "CHECKBOX",
+    title: "Share ke minimal 3 grup",
+    description: "1 tangkapan layar per grup (WhatsApp/Telegram/dll.), minimal 3.",
+    type: "FILE_UPLOAD",
+    required: true,
+    minFiles: 3,
+  },
+  {
+    id: "REQ-5",
+    title: "Upload Instagram Story",
+    description: "Tangkapan layar story yang memuat poster/twibbon.",
+    type: "FILE_UPLOAD",
     required: true,
   },
 ];
@@ -336,15 +348,18 @@ function pickSubjects(level: LevelKey, i: number): string[] {
 function submissionsFor(p: Participant, i: number, status: RegStatus, submittedAt: string): RequirementSubmission[] {
   const handle = slug(p.name).replace(".", "_");
   const partial = status === "DRAFT";
+  const one = (reqId: string, file: string) => ({
+    reqId,
+    value: partial ? "" : file,
+    submittedAt: partial ? undefined : submittedAt,
+  });
+  const groups = [1, 2, 3].map((n) => `ss-share-grup-${n}-${handle}.jpg`);
   return [
-    { reqId: "REQ-1", value: `ss-follow-ig-${handle}.jpg`, submittedAt },
-    { reqId: "REQ-2", value: partial ? "" : `bukti-share-wa-${handle}.png`, submittedAt: partial ? undefined : submittedAt },
-    {
-      reqId: "REQ-3",
-      value: partial ? "" : `https://instagram.com/stories/${handle}/31${pad((i * 17) % 100)}5${pad(i)}`,
-      submittedAt: partial ? undefined : submittedAt,
-    },
-    { reqId: "REQ-4", value: partial ? "" : "true", submittedAt: partial ? undefined : submittedAt },
+    { reqId: "REQ-1", value: `ss-twibbon-${handle}.jpg`, submittedAt },
+    one("REQ-2", `ss-follow-ig-${handle}.jpg`),
+    one("REQ-3", `ss-komen-tag-${handle}.jpg`),
+    { ...one("REQ-4", groups[0]), files: partial ? [] : groups },
+    one("REQ-5", `ss-story-ig-${handle}.jpg`),
   ];
 }
 

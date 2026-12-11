@@ -223,7 +223,7 @@ function PaymentRow({
           </dl>
 
           {status === "EXPIRED" && p.purpose === "SUBJECT_ADDON" && (
-            <Link href="/kompetisi#add-subjects-title" className="self-start text-[13px] font-bold text-brand-blue-deep underline underline-offset-2">
+            <Link href="/event#mapel-kamu" className="self-start text-[13px] font-bold text-brand-blue-deep underline underline-offset-2">
               Buat tagihan tambah mapel baru
             </Link>
           )}

@@ -91,9 +91,9 @@ export const subjectAddonSchema = z.object({
 });
 
 /**
- * Tambah mapel setelah VIP aktif. Biaya = selisih harga (lib/pricing → vipAddonPrice):
- * selama masih di dalam kuota "termasuk" gratis & langsung aktif; di atasnya dibuat tagihan QRIS
- * dan mapel baru aktif otomatis saat tagihan lunas (markPaid).
+ * Tambah mapel setelah pendaftaran aktif (VIP maupun Gratis). Biaya = selisih harga
+ * (lib/pricing → vipAddonPrice): selama masih di dalam kuota "termasuk" (5 mapel) langsung aktif
+ * tanpa biaya; di atasnya +Rp10.000/mapel lewat tagihan QRIS dan mapel aktif otomatis saat lunas.
  * Hanya selama pendaftaran event masih dibuka.
  */
 export async function requestSubjectAddon(actor: Actor, raw: unknown) {
@@ -117,7 +117,7 @@ export async function requestSubjectAddon(actor: Actor, raw: unknown) {
     });
     if (!reg) throw notFound("Pendaftaran");
     const c = reg.competition;
-    if (reg.registrationType !== "VIP" || reg.status !== "ACTIVE") throw invalidState("Tambah mapel hanya untuk peserta VIP yang sudah aktif.");
+    if (reg.status !== "ACTIVE") throw invalidState("Tambah mapel bisa dilakukan setelah pendaftaranmu aktif.");
     if (!isRegistrationOpen(c)) throw new AppError("WINDOW_CLOSED", "Tambah mapel hanya bisa selama pendaftaran event dibuka.");
 
     const owned = new Set(reg.subjects.map((s) => s.competitionSubjectId));
@@ -132,7 +132,7 @@ export async function requestSubjectAddon(actor: Actor, raw: unknown) {
       throw new AppError("VALIDATION", `Maksimal ${c.maxSubjectsVip} mapel. Kamu sudah punya ${owned.size}.`);
     }
 
-    const amount = BigInt(vipAddonPrice(owned.size, ids.length, pricingOf(c)));
+    const amount = BigInt(vipAddonPrice(owned.size, ids.length, pricingOf(c, reg.registrationType)));
     const names = ids.map((id) => byId.get(id)!.subject.name).join(", ");
 
     // Masih dalam kuota mapel yang termasuk harga VIP → langsung ditambahkan tanpa tagihan.

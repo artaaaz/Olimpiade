@@ -139,17 +139,19 @@ try {
   );
   if (!hasSub.length) {
     await client.query(`DELETE FROM free_requirements WHERE competition_id = $1`, [competitionId]);
+    // Tautan resmi (twibbon/IG) masih contoh — ganti dengan tautan dari panitia (dapat diubah di admin).
     const reqs = [
-      ["Pasang twibbon Aksara Champion", "Pasang twibbon resmi di Instagram, lalu unggah tangkapan layar postingannya.", "FILE_UPLOAD", 1],
-      ["Bagikan ke Instagram Story", "Bagikan poster/twibbon ke Instagram Story, lalu unggah tangkapan layar story-nya.", "FILE_UPLOAD", 1],
-      ["Tag minimal 5 teman di kolom komentar", "Komentar di postingan resmi dengan menandai (tag) minimal 5 teman, lalu unggah tangkapan layarnya.", "FILE_UPLOAD", 1],
-      ["Share ke minimal 5 grup", "Bagikan info lomba ke minimal 5 grup (WhatsApp/Telegram/dll.), unggah 1 tangkapan layar per grup.", "FILE_UPLOAD", 5],
+      ["Upload twibbon", "Pasang twibbon resmi Aksara Champion di Instagram, lalu unggah tangkapan layar postingannya.", 1, "/twibbon", "Buat twibbon"],
+      ["Follow Instagram @aksarachampion", "Ikuti akun Instagram resmi, lalu unggah tangkapan layar profil yang sudah di-follow.", 1, "https://instagram.com/aksarachampion", "Buka Instagram"],
+      ["Komentar & tag teman di postingan", "Komentar di postingan resmi sambil menandai (tag) minimal 5 teman, lalu unggah tangkapan layarnya.", 1, "https://instagram.com/aksarachampion", "Buka postingan"],
+      ["Share ke minimal 3 grup", "Bagikan info lomba ke minimal 3 grup (WhatsApp/Telegram/dll.). Unggah 1 tangkapan layar per grup.", 3, null, null],
+      ["Upload Instagram Story", "Bagikan poster/twibbon ke Instagram Story, lalu unggah tangkapan layar story-nya.", 1, null, null],
     ];
-    for (const [i, [title, description, type, minFiles]] of reqs.entries()) {
+    for (const [i, [title, description, minFiles, actionUrl, actionLabel]] of reqs.entries()) {
       await client.query(
-        `INSERT INTO free_requirements (id, competition_id, title, description, input_type, min_files, is_required, sort_order, is_active, created_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, true, $7, true, now(), now())`,
-        [uuidv7(), competitionId, title, description, type, minFiles, i + 1],
+        `INSERT INTO free_requirements (id, competition_id, title, description, input_type, min_files, action_url, action_label, is_required, sort_order, is_active, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, 'FILE_UPLOAD', $5, $6, $7, true, $8, true, now(), now())`,
+        [uuidv7(), competitionId, title, description, minFiles, actionUrl, actionLabel, i + 1],
       );
     }
   }

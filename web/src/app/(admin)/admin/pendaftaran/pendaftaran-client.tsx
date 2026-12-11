@@ -58,6 +58,10 @@ const tabs: { value: Tab; label: string }[] = [
 
 const person = (r: Registration) => participantById(r.participantId)!;
 const payLink = (r: Registration) => `${EVENT.paymentBaseUrl}/${r.id}`;
+/** Bisa dikonfirmasi: Gratis menunggu tinjauan, atau VIP menunggu pembayaran (verifikasi manual). */
+const isVipWaiting = (r: Registration) => r.type === "VIP" && r.status === "AWAITING_PAYMENT";
+const confirmable = (r: Registration) => r.status === "PENDING_REVIEW" || isVipWaiting(r);
+
 const byOldest = (a: Registration, b: Registration) => (a.submittedAt ?? a.createdAt).localeCompare(b.submittedAt ?? b.createdAt);
 
 type Decision = { ids: string[]; kind: "approve" | "reject"; clear?: () => void };
@@ -81,8 +85,9 @@ export function PendaftaranClient() {
   const decide = ({ ids, kind }: Decision, reason: string) => {
     const at = nowIso();
     const targets = regs.filter((r) => ids.includes(r.id));
-    const conflicts = targets.filter((r) => r.status !== "PENDING_REVIEW" || r.conflictReviewer);
-    const ok = targets.filter((r) => !conflicts.includes(r) && !r.submissions.some((s) => s.broken));
+    const vipOk = kind === "approve" ? targets.filter(isVipWaiting) : [];
+    const conflicts = targets.filter((r) => !vipOk.includes(r) && (r.status !== "PENDING_REVIEW" || r.conflictReviewer));
+    const ok = targets.filter((r) => vipOk.includes(r) || (!conflicts.includes(r) && !r.submissions.some((s) => s.broken)));
     const broken = targets.filter((r) => r.status === "PENDING_REVIEW" && !r.conflictReviewer && r.submissions.some((s) => s.broken));
 
     if (kind === "approve" && broken.length && ids.length === 1) {
@@ -105,6 +110,16 @@ export function PendaftaranClient() {
           };
         }
         if (!ok.includes(r) && !(kind === "reject" && broken.includes(r))) return r;
+        if (vipOk.includes(r)) {
+          // VIP: verifikasi pembayaran manual (alasan wajib) → lunas → Aktif.
+          return {
+            ...r,
+            status: "ACTIVE",
+            decidedAt: at,
+            decidedBy: ADMIN_ACTOR,
+            history: [...r.history, { at, status: "ACTIVE", by: ADMIN_ACTOR, note: `Pembayaran diverifikasi manual: ${reason}` }],
+          };
+        }
         const status: RegStatus = kind === "approve" ? "ACTIVE" : "REJECTED";
         return {
           ...r,
@@ -132,13 +147,13 @@ export function PendaftaranClient() {
       const one = ids.length === 1 ? person(targets[0]).name : `${done} pendaftaran`;
       toast(
         kind === "approve"
-          ? `${one} disetujui — status Aktif, peserta menerima notifikasi.`
+          ? `${one} dikonfirmasi — status Aktif, peserta menerima notifikasi.`
           : `${one} ditolak. Peserta dapat memperbaiki bukti selama pendaftaran dibuka.`,
         kind === "approve" ? "success" : "warning",
       );
     }
     const skipped = ids.length - done - (conflict ? 1 : 0);
-    if (ids.length > 1 && skipped > 0) toast(`${skipped} pendaftaran dilewati (bukan antrean tinjauan atau berkas bermasalah).`, "info");
+    if (ids.length > 1 && skipped > 0) toast(`${skipped} pendaftaran dilewati (sudah aktif/ditolak atau berkas bermasalah).`, "info");
   };
 
   const exportRows = (rows: Registration[], name: string) => {
@@ -203,6 +218,9 @@ export function PendaftaranClient() {
     },
   ];
 
+  const decided = decision ? regs.filter((r) => decision.ids.includes(r.id)) : [];
+  const decisionVip = decided.filter(isVipWaiting).length;
+  const decisionFree = decided.filter((r) => r.status === "PENDING_REVIEW").length;
   const p = open ? person(open) : null;
   const pays = open ? payments.filter((x) => x.registrationId === open.id) : [];
   const livePay = pays.find((x) => x.status === "PENDING" || x.status === "PROCESSING");
@@ -217,6 +235,14 @@ export function PendaftaranClient() {
       >
         <AdminButton icon="download" onClick={() => exportRows(shown, `pendaftaran-${tab.toLowerCase()}`)}>
           Ekspor
+        </AdminButton>
+        <AdminButton
+          variant="lime"
+          icon="check"
+          disabled={!shown.some(confirmable)}
+          onClick={() => setDecision({ ids: shown.filter(confirmable).map((r) => r.id), kind: "approve" })}
+        >
+          Konfirmasi semua ({shown.filter(confirmable).length})
         </AdminButton>
         <AdminButton
           variant="primary"
@@ -307,15 +333,15 @@ export function PendaftaranClient() {
               icon="check"
               className="min-h-10"
               onClick={() => {
-                const ids = sel.filter((r) => r.status === "PENDING_REVIEW").map((r) => r.id);
+                const ids = sel.filter(confirmable).map((r) => r.id);
                 if (!ids.length) {
-                  toast("Tidak ada pendaftaran menunggu tinjauan di pilihan.", "warning");
+                  toast("Pilihan tidak berisi pendaftar Gratis menunggu tinjauan atau VIP menunggu bayar.", "warning");
                   return;
                 }
                 setDecision({ ids, kind: "approve", clear });
               }}
             >
-              Setujui terpilih
+              Konfirmasi terpilih
             </AdminButton>
             <AdminButton
               icon="download"
@@ -520,20 +546,30 @@ export function PendaftaranClient() {
         open={!!decision}
         onClose={() => setDecision(null)}
         danger={decision?.kind === "reject"}
-        requireReason={decision?.kind === "reject"}
+        requireReason={decision?.kind === "reject" || decisionVip > 0}
         title={
           decision?.kind === "reject"
             ? "Tolak pendaftaran Gratis?"
             : decision && decision.ids.length > 1
-              ? `Setujui ${decision.ids.length} pendaftaran?`
-              : "Setujui pendaftaran Gratis?"
+              ? `Konfirmasi ${decision.ids.length} pendaftaran?`
+              : "Konfirmasi pendaftaran?"
         }
         text={
-          decision?.kind === "reject"
-            ? "Peserta menerima alasan penolakan dan dapat memperbaiki bukti selama periode pendaftaran masih dibuka."
-            : "Status menjadi Aktif dan mapel tampil di My Competition peserta. Pastikan semua bukti sudah diperiksa."
+          decision?.kind === "reject" ? (
+            "Peserta menerima alasan penolakan dan dapat memperbaiki bukti selama periode pendaftaran masih dibuka."
+          ) : (
+            <>
+              {decisionFree > 0 && <>{decisionFree} Gratis disetujui (pastikan bukti screenshot sudah dicek). </>}
+              {decisionVip > 0 && (
+                <>
+                  {decisionVip} VIP diverifikasi pembayarannya secara manual — <b>isi alasan & referensi mutasi</b>.{" "}
+                </>
+              )}
+              Status menjadi Aktif dan mapel tampil di My Competition peserta.
+            </>
+          )
         }
-        confirmLabel={decision?.kind === "reject" ? "Tolak" : "Setujui"}
+        confirmLabel={decision?.kind === "reject" ? "Tolak" : "Konfirmasi"}
         onConfirm={(reason) => {
           if (!decision) return;
           decide(decision, reason);

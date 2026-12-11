@@ -16,36 +16,61 @@ export const openEvent = {
   vipExtra: 10000, // per mapel tambahan (mapel ke-6 dst.)
   maxSubjects: 5, // jalur Gratis
   maxSubjectsVip: 10,
+  /** Sub-event kisi-kisi gratis: N pendaftar pertama. VIP 2 mapel, Gratis 1 mapel (diatur admin). */
+  kisi: { quota: 300, granted: 128, vip: 2, free: 1 },
   guideUrl: "/demo/buku-panduan", // DEMO; file resmi buku panduan: TBD panitia
 };
 
 /** Syarat jalur Gratis (sama dengan seed free_requirements). minFiles = jumlah bukti minimal. */
-export const freeRequirements = [
+export const freeRequirements: {
+  id: string;
+  title: string;
+  desc: string;
+  minFiles: number;
+  /** Tautan tujuan (twibbon / Instagram) — contoh, menunggu tautan resmi panitia. */
+  actionUrl?: string;
+  actionLabel?: string;
+}[] = [
   {
     id: "twibbon",
-    title: "Pasang twibbon Aksara Champion",
-    desc: "Pasang twibbon resmi di Instagram, lalu unggah tangkapan layar postingannya.",
+    title: "Upload twibbon",
+    desc: "Pasang twibbon resmi Aksara Champion di Instagram, lalu unggah tangkapan layar postingannya.",
     minFiles: 1,
+    actionUrl: "/twibbon",
+    actionLabel: "Buat twibbon",
   },
   {
-    id: "story",
-    title: "Bagikan ke Instagram Story",
-    desc: "Bagikan poster/twibbon ke Instagram Story, lalu unggah tangkapan layar story-nya.",
+    id: "follow",
+    title: "Follow Instagram @aksarachampion",
+    desc: "Ikuti akun Instagram resmi, lalu unggah tangkapan layar profil yang sudah di-follow.",
     minFiles: 1,
+    actionUrl: "https://instagram.com/aksarachampion",
+    actionLabel: "Buka Instagram",
   },
   {
-    id: "tag",
-    title: "Tag minimal 5 teman di kolom komentar",
-    desc: "Komentar di postingan resmi dengan menandai (tag) minimal 5 teman, lalu unggah tangkapan layarnya.",
+    id: "komen",
+    title: "Komentar & tag teman di postingan",
+    desc: "Komentar di postingan resmi sambil menandai (tag) minimal 5 teman, lalu unggah tangkapan layarnya.",
     minFiles: 1,
+    actionUrl: "https://instagram.com/aksarachampion",
+    actionLabel: "Buka postingan",
   },
   {
     id: "grup",
-    title: "Share ke minimal 5 grup",
-    desc: "Bagikan info lomba ke minimal 5 grup (WhatsApp/Telegram/dll.). Unggah 1 tangkapan layar per grup.",
-    minFiles: 5,
+    title: "Share ke minimal 3 grup",
+    desc: "Bagikan info lomba ke minimal 3 grup (WhatsApp/Telegram/dll.). Unggah 1 tangkapan layar per grup.",
+    minFiles: 3,
+  },
+  {
+    id: "story",
+    title: "Upload Instagram Story",
+    desc: "Bagikan poster/twibbon ke Instagram Story, lalu unggah tangkapan layar story-nya.",
+    minFiles: 1,
   },
 ];
+
+/** Halaman twibbon resmi (peserta Gratis diarahkan ke sini). */
+export const TWIBBON_URL = "/twibbon";
 
 export const guideTopics = [
   "Aturan ujian, jadwal, dan durasi tiap mapel",

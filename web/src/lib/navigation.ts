@@ -42,6 +42,7 @@ export const pesertaNav: NavGroup[] = [
   {
     title: "Lainnya",
     items: [
+      { href: "/twibbon", label: "Twibbon", icon: "image" },
       { href: "/merchandise", label: "Merchandise", icon: "bag", ui: "UI-PAR-15" },
       { href: "/loyalti", label: "Poin Loyalti", icon: "star", ui: "UI-PAR-16" },
     ],
