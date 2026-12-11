@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import { cookies } from "next/headers";
 import { getCurrentActor, STAFF_ROLES } from "@/server/auth/session";
 import { errorResponse } from "@/server/lib/errors";
 import {
@@ -27,7 +28,8 @@ export async function POST(request: NextRequest) {
 
   try {
     const input = await request.json();
-    const registration = await register(actor, input);
+    const policyReadSessionId = (await cookies()).get("ac_policy_read")?.value;
+    const registration = await register(actor, input, policyReadSessionId);
     return Response.json({ registration: jsonSafe(registration) }, { status: 201 });
   } catch (error) {
     return errorResponse(error);

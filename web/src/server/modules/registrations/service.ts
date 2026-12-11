@@ -10,6 +10,7 @@ import { isRegistrationOpen } from "@/server/modules/competitions/service";
 import { notify } from "@/server/modules/notifications/service";
 import { getProfile, isProfileComplete } from "@/server/modules/profile/service";
 import { awardPoints } from "@/server/modules/loyalty/service";
+import { SETTING_DEFAULTS } from "@/server/lib/settings";
 import { vipTotal, type VipPricing } from "@/lib/pricing";
 import { grantKisiSlots } from "@/server/modules/kisi/service";
 import {
@@ -85,8 +86,9 @@ export const registerSchema = z.object({
   requirements: z.array(requirementInput).default([]),
 });
 
-export async function register(actor: Actor, raw: unknown) {
+export async function register(actor: Actor, raw: unknown, policyReadSessionId?: string) {
   const input = registerSchema.parse(raw);
+  if (!policyReadSessionId) throw new AppError("VALIDATION", "Buka buku panduan dan setujui kebijakan sebelum mendaftar event.");
   const subjectIds = [...new Set(input.competitionSubjectIds)];
   const requestedVip = input.registrationType === "VIP";
 
@@ -109,6 +111,15 @@ export async function register(actor: Actor, raw: unknown) {
   if (!isProfileComplete(profile)) throw invalidState("Lengkapi profil terlebih dahulu.");
 
   return db.$transaction(async (tx) => {
+    const now = new Date();
+    const policySetting = await tx.setting.findUnique({ where: { key: "privacy.policy_version" }, select: { value: true } });
+    const policyVersion = typeof policySetting?.value === "string" ? policySetting.value : SETTING_DEFAULTS["privacy.policy_version"];
+    const policyReceipt = await tx.policyReadSession.updateMany({
+      where: { id: policyReadSessionId, userId: actor.id, documentVersion: policyVersion, completedAt: { not: null }, consentedAt: { not: null }, consumedAt: null, expiresAt: { gt: now } },
+      data: { consumedAt: now },
+    });
+    if (!policyReceipt.count) throw new AppError("VALIDATION", "Persetujuan buku panduan tidak ditemukan, kedaluwarsa, atau sudah digunakan. Buka kembali dari halaman Event.");
+
     const c = await tx.competition.findUnique({
       where: { id: input.competitionId },
       include: {
@@ -159,7 +170,6 @@ export async function register(actor: Actor, raw: unknown) {
       throw new AppError("CONFLICT", "Kamu sudah terdaftar di event ini.");
     }
 
-    const now = new Date();
     // FREE evidence always waits for a human review, regardless of legacy event settings.
     const status: RegistrationStatus = isVip ? "AWAITING_PAYMENT" : "PENDING_REVIEW";
 

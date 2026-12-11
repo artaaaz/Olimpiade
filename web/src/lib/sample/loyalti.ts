@@ -40,9 +40,3 @@ export const pointHistory = [
   { what: "Bonus 5 mapel", when: "2 Des 2026", points: 250 },
   { what: "Lengkapi profil", when: "1 Des 2026", points: 90 },
 ];
-
-/** Placeholder: nomor WhatsApp panitia belum ditetapkan. */
-// Nomor WhatsApp panitia: TBD. Tanpa nomor, wa.me membuka pilihan kontak dengan pesan terisi.
-export const WHATSAPP_URL =
-  "https://wa.me/?text=" +
-  encodeURIComponent("Halo panitia Aksara Champion, saya ingin bertanya tentang poin loyalti saya.");

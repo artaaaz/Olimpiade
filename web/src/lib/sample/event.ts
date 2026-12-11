@@ -18,7 +18,7 @@ export const openEvent = {
   maxSubjectsVip: 10,
   /** Sub-event kisi-kisi gratis: N pendaftar pertama. VIP 2 mapel, Gratis 1 mapel (diatur admin). */
   kisi: { quota: 300, granted: 128, vip: 2, free: 1 },
-  guideUrl: "/demo/buku-panduan", // DEMO; file resmi buku panduan: TBD panitia
+  guideUrl: "/event#buku-panduan", // Akses panduan melalui alur Event
 };
 
 /** Syarat jalur Gratis (sama dengan seed free_requirements & FREE_EVIDENCE_RULES). minFiles = jumlah bukti minimal. */

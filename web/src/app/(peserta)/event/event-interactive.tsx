@@ -4,67 +4,61 @@ import Link from "next/link";
 import { useId, useState } from "react";
 import { Icon } from "@/components/ui/icon";
 import { Card, IconTile, cx } from "@/components/ui/primitives";
+import { PolicyPdfReader } from "@/components/policy-pdf-reader";
 import {
-  guideTopics,
   levels,
-  openEvent,
   subjectDuration,
   subjectsByLevel,
   type LevelKey,
 } from "@/lib/sample/event";
 
-/** Kartu buku panduan: tombol lanjut aktif setelah peserta menyetujui aturan. */
+/** Kartu panduan menahan alur event sampai PDF dibaca dan persetujuan tercatat server-side. */
 export function GuideCard() {
   const [agreed, setAgreed] = useState(false);
+  const [readerOpen, setReaderOpen] = useState(false);
+  const [policyReady, setPolicyReady] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  const saveConsent = async (checked: boolean) => {
+    if (!checked) {
+      setAgreed(false);
+      return;
+    }
+    setSaving(true);
+    setError("");
+    try {
+      const response = await fetch("/api/policy/consent", { method: "POST", credentials: "same-origin" });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error ?? "Persetujuan belum berhasil disimpan.");
+      setAgreed(true);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Persetujuan belum berhasil disimpan.");
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
-    <Card as="section" className="flex flex-col gap-4">
-      <IconTile className="size-12 rounded-[14px]">
-        <Icon name="book" />
-      </IconTile>
+    <Card as="section" id="buku-panduan" className="flex flex-col gap-4">
+      <IconTile className="size-12 rounded-[14px]"><Icon name="book" /></IconTile>
       <div className="flex flex-col gap-1">
         <h2 className="text-lg font-bold">Buku panduan event</h2>
         <span className="text-[13px] text-ink-muted">PDF · wajib dibaca sebelum mendaftar</span>
       </div>
-      <ul className="flex flex-col gap-2.5 text-[13px] leading-normal">
-        {guideTopics.map((t) => (
-          <li key={t} className="flex gap-2.5">
-            <span aria-hidden="true" className="mt-[7px] size-1.5 flex-none rounded-full bg-brand-blue" />
-            {t}
-          </li>
-        ))}
-      </ul>
-      <a
-        href={openEvent.guideUrl}
-        download
-        className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border-[1.5px] border-brand-blue px-4 text-sm font-bold text-brand-blue-deep hover:bg-brand-blue-soft"
-      >
-        <Icon name="download" size={18} />
-        Unduh buku panduan (PDF)
-      </a>
-      <label className="flex cursor-pointer items-start gap-2.5 rounded-xl bg-canvas p-3 text-[13px] leading-normal">
-        <input
-          type="checkbox"
-          checked={agreed}
-          onChange={(e) => setAgreed(e.target.checked)}
-          className="mt-0.5 size-[18px] flex-none accent-brand-blue"
-        />
-        Saya sudah membaca buku panduan dan menyetujui aturan event.
+      {!readerOpen && <button type="button" onClick={() => { setPolicyReady(false); setAgreed(false); setError(""); setReaderOpen(true); }} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border-[1.5px] border-brand-blue px-4 text-sm font-bold text-brand-blue-deep hover:bg-brand-blue-soft"><Icon name="book" size={18} />Buka buku panduan (PDF)</button>}
+      {readerOpen && <PolicyPdfReader onClose={() => { setReaderOpen(false); setPolicyReady(false); setAgreed(false); setError(""); }} onCompleted={() => setPolicyReady(true)} />}
+      <label className={`flex items-start gap-2.5 rounded-xl bg-canvas p-3 text-[13px] leading-normal ${policyReady ? "cursor-pointer" : "cursor-not-allowed opacity-60"}`}>
+        <input type="checkbox" checked={agreed} disabled={!policyReady || saving} onChange={(event) => void saveConsent(event.target.checked)} className="mt-0.5 size-[18px] flex-none accent-brand-blue" />
+        {saving ? "Menyimpan persetujuan…" : "Saya telah mencapai akhir buku panduan dan menyetujui kebijakan pendaftaran event."}
       </label>
+      {error && <p role="alert" className="text-xs text-red-600">{error}</p>}
       {agreed ? (
-        <Link
-          href="/event/daftar"
-          className="mt-auto inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-brand-blue text-[15px] font-bold text-white hover:bg-brand-blue-deep"
-        >
+        <Link href="/event/daftar" className="mt-auto inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-brand-blue text-[15px] font-bold text-white hover:bg-brand-blue-deep">
           Lanjut pilih mapel <Icon name="arrowRight" size={18} />
         </Link>
       ) : (
-        <span
-          aria-disabled="true"
-          className="mt-auto flex min-h-12 items-center justify-center rounded-xl bg-brand-mist text-[15px] font-bold text-ink-muted"
-        >
-          Lanjut pilih mapel
-        </span>
+        <span aria-disabled="true" className="mt-auto flex min-h-12 items-center justify-center rounded-xl bg-brand-mist text-[15px] font-bold text-ink-muted">Lanjut pilih mapel</span>
       )}
     </Card>
   );

@@ -2,17 +2,9 @@ import "server-only";
 import { z } from "zod";
 import { db } from "@/server/db";
 import { getSetting } from "@/server/lib/settings";
+import { normalizeWhatsapp } from "@/lib/phone";
 
 /** FC-02 Lengkapi profil peserta. */
-
-/** Normalisasi nomor WhatsApp Indonesia ke E.164 (+62…). */
-export function normalizeWhatsapp(input: string) {
-  const digits = input.replace(/[^\d+]/g, "");
-  if (digits.startsWith("+62")) return digits;
-  if (digits.startsWith("62")) return `+${digits}`;
-  if (digits.startsWith("0")) return `+62${digits.slice(1)}`;
-  return `+62${digits}`;
-}
 
 export const profileSchema = z.object({
   fullName: z.string().trim().min(3, "Nama minimal 3 karakter").max(150),

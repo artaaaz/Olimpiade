@@ -40,6 +40,7 @@ const LEVELS = [
   { code: "SD", name: "SD/MI", sort: 1 },
   { code: "SMP", name: "SMP/MTs", sort: 2 },
   { code: "SMA", name: "SMA/MA/SMK", sort: 3 },
+  { code: "UNIVERSITAS", name: "Universitas", sort: 4 },
 ];
 
 const SUBJECTS = {

@@ -4,10 +4,10 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { Prisma } from "@/generated/prisma/client";
 import { db } from "@/server/db";
-import { getSetting } from "@/server/lib/settings";
-import { normalizeWhatsapp } from "@/server/modules/profile/service";
+import { isEmailAlreadyRegisteredError, registerSchema } from "@/lib/registration-validation";
 import { DUMMY_HASH, hashPassword, verifyPassword } from "./password";
 import { createSession, destroySession, homeFor } from "./session";
+import { getRegistrationLevelOption, getRegistrationLevelUpsertData } from "@/lib/registration-levels";
 
 export type LoginState = {
   error?: string;
@@ -21,27 +21,6 @@ export type RegisterState = {
   success?: string;
 };
 
-const registerSchema = z.object({
-  name: z.string().trim().min(2, "Nama minimal 2 karakter.").max(120),
-  email: z.string().trim().toLowerCase().email("Format email tidak valid.").max(254),
-  password: z.string().min(10, "Password minimal 10 karakter.").max(128),
-  confirmPassword: z.string(),
-  address: z.string().trim().min(5, "Alamat wajib diisi.").max(500),
-  // Sama dengan validasi profil: disimpan dalam format +62…
-  whatsappNumber: z
-    .string()
-    .trim()
-    .max(30)
-    .transform(normalizeWhatsapp)
-    .refine((v) => /^\+62\d{8,13}$/.test(v), "Nomor WhatsApp tidak valid (contoh: 0812xxxxxxxx)."),
-  schoolName: z.string().trim().min(2, "Nama sekolah wajib diisi.").max(180),
-  educationLevelId: z.string().uuid("Pilih jenjang pendidikan."),
-  agreePrivacy: z.literal("on", "Persetujuan privasi wajib disetujui."),
-}).refine((data) => data.password === data.confirmPassword, {
-  path: ["confirmPassword"],
-  message: "Konfirmasi password tidak sama.",
-});
-
 export async function register(_prev: RegisterState, formData: FormData): Promise<RegisterState> {
   const parsed = registerSchema.safeParse(Object.fromEntries(formData.entries()));
   if (!parsed.success) {
@@ -52,10 +31,11 @@ export async function register(_prev: RegisterState, formData: FormData): Promis
     };
   }
   const data = parsed.data;
-  const level = await db.educationLevel.findFirst({ where: { id: data.educationLevelId, isActive: true }, select: { id: true } });
-  if (!level) return { error: "Jenjang pendidikan tidak tersedia." };
+  const levelChoice = getRegistrationLevelOption(data.educationLevelCode);
+  if (!levelChoice) return { fieldErrors: { educationLevelCode: "Pilih jenjang pendidikan yang tersedia." } };
 
   try {
+    const level = await db.educationLevel.upsert({ ...getRegistrationLevelUpsertData(data.educationLevelCode), select: { id: true } });
     await db.user.create({
       data: {
         email: data.email,
@@ -68,16 +48,16 @@ export async function register(_prev: RegisterState, formData: FormData): Promis
             address: data.address,
             whatsappNumber: data.whatsappNumber,
             schoolName: data.schoolName,
+            placeOfBirth: data.placeOfBirth,
+            birthDate: new Date(`${data.birthDate}T00:00:00.000Z`),
             educationLevelId: level.id,
-            privacyConsentAt: new Date(),
-            privacyPolicyVersion: String(await getSetting("privacy.policy_version")),
           },
         },
       },
     });
     return { success: "Akun berhasil dibuat. Silakan masuk menggunakan email dan password." };
   } catch (error) {
-    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && isEmailAlreadyRegisteredError(error)) {
       return { error: "Email sudah terdaftar. Silakan masuk atau gunakan email lain." };
     }
     console.error("[register] account creation failed", error);
