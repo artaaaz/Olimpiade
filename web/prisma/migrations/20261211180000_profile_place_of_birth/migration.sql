@@ -1,4 +1,4 @@
-﻿ALTER TABLE "participant_profiles" ADD COLUMN "place_of_birth" TEXT;
+ALTER TABLE "participant_profiles" ADD COLUMN "place_of_birth" TEXT;
 
 CREATE TABLE "policy_read_sessions" (
   "id" UUID NOT NULL,

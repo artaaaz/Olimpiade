@@ -1,4 +1,4 @@
-﻿ALTER TABLE "participant_profiles"
+ALTER TABLE "participant_profiles"
   ALTER COLUMN "privacy_consent_at" DROP NOT NULL,
   ALTER COLUMN "privacy_policy_version" DROP NOT NULL;
 
