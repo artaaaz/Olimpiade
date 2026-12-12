@@ -16,9 +16,9 @@ export async function GET(request: Request) {
       registration: { status: "ACTIVE", registrationType: "VIP" },
     },
     orderBy: { ordinal: "asc" },
-    select: { materialRef: true, ordinal: true },
+    select: { materialRef: true, ordinal: true, registration: { select: { priceAmount: true, payments: { where: { purpose: "REGISTRATION", status: "PAID" }, select: { amount: true } } } } },
   });
-  if (!entitlement?.materialRef) {
+  if (!entitlement?.materialRef || !entitlement.registration.payments.some((payment) => payment.amount === entitlement.registration.priceAmount)) {
     return Response.json({ error: { code: "FORBIDDEN", message: "Akun ini belum memiliki akses materi VIP." } }, { status: 403 });
   }
 

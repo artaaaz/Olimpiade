@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { ThemeLogo } from "@/components/brand/theme-logo";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Icon } from "@/components/ui/icon";
 import { ButtonLink, cx } from "@/components/ui/primitives";
@@ -167,9 +168,7 @@ export function ExamRoom({ exam }: { exam: ExamPackage }) {
       {/* Header lengket: timer selalu terlihat */}
       <header className="sticky top-0 z-30 border-b border-line bg-surface">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5 px-4 py-3 sm:px-6 lg:px-8">
-          <span className="bg-brand-gradient flex size-[38px] flex-none items-center justify-center rounded-[11px] text-[15px] font-semibold text-white">
-            AC
-          </span>
+          <ThemeLogo framed className="size-[38px] flex-none" />
           <span className="flex min-w-0 flex-[1_1_160px] flex-col">
             <span className="truncate text-[15px] font-semibold sm:text-base">
               {exam.subject} · {exam.level}

@@ -1,99 +1,92 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { AddSubjects } from "./add-subjects";
-import { resetAddedSubjects } from "@/lib/demo/added-subjects";
-import { resetDemoPayments } from "@/lib/demo/payments";
 import { Icon } from "@/components/ui/icon";
 import { Badge, cx } from "@/components/ui/primitives";
-import { useAddedSubjects } from "@/lib/demo/added-subjects";
-import { useVipStatus } from "@/lib/demo/vip-status";
-import { formatRupiah, openEvent } from "@/lib/sample/event";
-import { baseSubjectNames } from "@/lib/sample/kompetisi";
+import { formatRupiah } from "@/lib/sample/event";
 
-/**
- * Mapel peserta di event yang sedang dibuka (DEMO). Mapel yang ditambah & sudah
- * dibayar lewat "Tambah mapel" langsung ikut tampil di sini.
- */
+type Registration = {
+  id: string;
+  status: string;
+  registrationType: "FREE" | "VIP";
+  subjects: Array<{ competitionSubjectId: string; competitionSubject?: { subject?: { name?: string } } | null }>;
+};
+type EventConfig = {
+  competition: { id: string; name: string };
+  subjects: Array<{ id: string; name: string }>;
+  maxSubjectsVip: number;
+  pricing: { vipPrice: string; vipIncludedSubjects: number; vipExtraSubjectPrice: string };
+  existingRegistration: Registration | null;
+};
+type Payment = { amount: string; status: string; purpose: string };
+
 export function MySubjectsCard() {
-  const added = useAddedSubjects().filter((n) => !baseSubjectNames.includes(n));
-  const all = [...baseSubjectNames, ...added];
-  const { totalPaid: paid, pendingCount } = useVipStatus();
-  const room = openEvent.maxSubjectsVip - all.length;
+  const [config, setConfig] = useState<EventConfig | null>(null);
+  const [payments, setPayments] = useState<Payment[]>([]);
   const [adding, setAdding] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  const refresh = useCallback(async () => {
+    setError("");
+    try {
+      const [configResponse, paymentResponse] = await Promise.all([
+        fetch("/api/registrations/free-config", { cache: "no-store" }),
+        fetch("/api/payments", { cache: "no-store" }),
+      ]);
+      const configBody = await configResponse.json();
+      const paymentBody = await paymentResponse.json();
+      if (!configResponse.ok) throw new Error(configBody.error ?? "Data pendaftaran tidak dapat dimuat.");
+      if (!paymentResponse.ok) throw new Error(paymentBody.error?.message ?? "Riwayat pembayaran tidak dapat dimuat.");
+      setConfig(configBody.config);
+      setPayments(paymentBody.payments ?? []);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Data event gagal dimuat.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => void refresh(), 0);
+    return () => window.clearTimeout(timer);
+  }, [refresh]);
+
+  const registration = config?.existingRegistration ?? null;
+  const owned = (registration?.subjects ?? []).flatMap((item) => {
+    const name = item.competitionSubject?.subject?.name?.trim();
+    if (!name) {
+      console.warn("[my-subjects-card] registration subject relation is incomplete", { registrationId: registration?.id, competitionSubjectId: item.competitionSubjectId });
+      return [];
+    }
+    return [{ id: item.competitionSubjectId, name }];
+  });
+  const room = registration ? config!.maxSubjectsVip - owned.length : 0;
+  const totalPaid = payments.filter((payment) => payment.status === "PAID").reduce((total, payment) => total + Number(payment.amount), 0);
+  const pendingCount = payments.filter((payment) => ["PENDING", "PROCESSING", "PENDING_VERIFICATION", "REJECTED"].includes(payment.status)).length;
+  const active = registration?.status === "ACTIVE";
+  const statusLabel = registration ? ({ ACTIVE: "Aktif", PENDING_REVIEW: "Menunggu verifikasi", AWAITING_PAYMENT: "Menunggu pembayaran", REJECTED: "Perlu perbaikan" } as Record<string, string>)[registration.status] ?? registration.status : "Belum terdaftar";
 
   return (
-    <section
-      id="mapel-kamu"
-      aria-labelledby="my-subjects-title"
-      className="flex flex-col gap-4 rounded-3xl border-2 border-brand-blue bg-surface p-5 sm:p-6"
-    >
+    <section id="mapel-kamu" aria-labelledby="my-subjects-title" className="flex flex-col gap-4 rounded-3xl border-2 border-brand-blue bg-surface p-5 sm:p-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex flex-col gap-1">
-          <span className="flex items-center gap-2">
-            <h2 id="my-subjects-title" className="text-lg font-bold">
-              Mapel kamu di event ini
-            </h2>
-            <Badge tone="lime">VIP aktif</Badge>
-          </span>
-          <span className="text-[13px] text-ink-muted">
-            {all.length} mapel · pembayaran berhasil{" "}
-            <Link href="/pembayaran" className="tabular font-semibold text-success hover:underline">
-              {formatRupiah(paid)}
-            </Link>
-            {pendingCount > 0 && (
-              <>
-                {" "}
-                ·{" "}
-                <Link href="/pembayaran" className="font-semibold text-warning hover:underline">
-                  ada tagihan menunggu
-                </Link>
-              </>
-            )}
+          <span className="flex items-center gap-2"><h2 id="my-subjects-title" className="text-lg font-bold">Mapel kamu di event ini</h2><Badge tone={active ? "lime" : "blue"}>{statusLabel}</Badge></span>
+          <span className="text-[13px] text-ink-muted">{config?.competition.name ?? (loading ? "Memuat event…" : "Belum ada event aktif")}{" · "}
+            <Link href="/pembayaran" className="tabular font-semibold text-success hover:underline">Pembayaran {formatRupiah(totalPaid)}</Link>
+            {pendingCount > 0 && <> · <Link href="/pembayaran" className="font-semibold text-warning hover:underline">{pendingCount} tagihan belum final</Link></>}
           </span>
         </div>
-        {room > 0 && !adding && (
-          <button
-            type="button"
-            onClick={() => setAdding(true)}
-            className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-brand-blue px-4 text-[13px] font-bold text-white transition hover:bg-brand-blue-deep dark:hover:text-brand-navy"
-          >
-            <Icon name="plus" size={16} /> Tambah mapel (+{formatRupiah(openEvent.vipExtra)}/mapel)
-          </button>
-        )}
+        {active && room > 0 && !adding && <button type="button" onClick={() => setAdding(true)} className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-brand-blue px-4 text-[13px] font-bold text-white transition hover:bg-brand-blue-deep dark:hover:text-brand-navy"><Icon name="plus" size={16} /> Tambah mapel (+{formatRupiah(Number(config?.pricing.vipExtraSubjectPrice ?? 10_000))}/mapel setelah batas)</button>}
       </div>
-      <ul className="flex flex-wrap gap-2">
-        {all.map((name) => {
-          const isNew = added.includes(name);
-          return (
-            <li
-              key={name}
-              className={cx(
-                "flex items-center gap-1.5 rounded-full px-3.5 py-2 text-[13px] font-semibold",
-                isNew ? "bg-brand-blue text-white" : "bg-brand-blue-soft text-brand-blue-deep",
-              )}
-            >
-              {isNew ? <Icon name="plus" size={14} /> : <Icon name="check" size={14} />}
-              {name}
-              {isNew && <span className="text-[11px] font-bold text-brand-lime">baru</span>}
-            </li>
-          );
-        })}
-      </ul>
-      {adding && <AddSubjects onClose={() => setAdding(false)} />}
-      {added.length > 0 && !adding && (
-        <button
-          type="button"
-          onClick={() => {
-            resetAddedSubjects();
-            resetDemoPayments();
-          }}
-          className="self-start text-xs font-semibold text-ink-muted underline underline-offset-2 hover:text-ink"
-        >
-          Reset demo (hapus mapel tambahan)
-        </button>
-      )}
+      {loading && <p role="status" className="text-sm text-ink-muted">Memuat data pendaftaran…</p>}
+      {error && <p role="alert" className="rounded-xl bg-danger-soft p-3 text-sm text-danger">{error}</p>}
+      {!loading && !registration && <p className="text-[13px] text-ink-muted">Belum ada pendaftaran pada event yang sedang dibuka.</p>}
+      {registration && !active && <p className="text-[13px] text-ink-muted">Mata pelajaran dapat ditambah setelah pendaftaran berstatus aktif.</p>}
+      {registration && <ul className="flex flex-wrap gap-2">{owned.map(({ id, name }) => <li key={id} className={cx("flex items-center gap-1.5 rounded-full px-3.5 py-2 text-[13px] font-semibold", "bg-brand-blue-soft text-brand-blue-deep")}><Icon name="check" size={14} />{name}</li>)}</ul>}
+      {adding && registration && config && <AddSubjects registrationId={registration.id} availableSubjects={config.subjects} ownedSubjects={owned} maxSubjects={config.maxSubjectsVip} registrationType={registration.registrationType} pricing={{ vipPrice: Number(config.pricing.vipPrice), vipIncludedSubjects: config.pricing.vipIncludedSubjects, vipExtraSubjectPrice: Number(config.pricing.vipExtraSubjectPrice) }} onClose={() => setAdding(false)} onChanged={() => void refresh()} />}
     </section>
   );
 }

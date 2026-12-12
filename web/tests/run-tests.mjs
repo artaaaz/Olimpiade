@@ -4,3 +4,8 @@ import "./free-requirements.test.mjs";
 import "./registration-levels.test.mjs";
 import "./registration-validation.test.mjs";
 import "./admin-whatsapp.test.mjs";
+import "./kisi-entitlement.test.mjs";
+import "./policy-reading.test.mjs";
+import "./registration-flow.test.mjs";
+import "./medal.test.mjs";
+import "./subject-master.test.mjs";

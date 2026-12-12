@@ -8,15 +8,32 @@ export async function POST(request: Request) {
   if (!origin || origin !== new URL(request.url).origin) return Response.json({ error: "Origin tidak valid." }, { status: 403 });
   const actor = await getCurrentActor();
   if (!actor || actor.role !== "PARTICIPANT") return Response.json({ error: "Hanya peserta yang dapat menyetujui kebijakan." }, { status: 403 });
-  const sessionId = (await cookies()).get("ac_policy_read")?.value;
-  if (!sessionId) return Response.json({ error: "Sesi dokumen tidak ditemukan." }, { status: 403 });
-  const documentVersion = await getSetting("privacy.policy_version");
+
+  let body: unknown;
+  try { body = await request.json(); } catch { return Response.json({ error: "Event yang dipilih tidak valid." }, { status: 400 }); }
+  const competitionId = typeof body === "object" && body !== null && "competitionId" in body && typeof body.competitionId === "string" ? body.competitionId : "";
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(competitionId)) {
+    return Response.json({ error: "Pilih event aktif sebelum menyetujui kebijakan." }, { status: 400 });
+  }
   const now = new Date();
+  const competition = await db.competition.findFirst({
+    where: { id: competitionId, status: "PUBLISHED", registrationOpenAt: { lte: now }, registrationCloseAt: { gt: now } },
+    select: { id: true },
+  });
+  if (!competition) return Response.json({ error: "Event yang dipilih sudah tidak aktif atau pendaftarannya ditutup." }, { status: 409 });
+
+  const cookieStore = await cookies();
+  const sessionId = cookieStore.get("ac_policy_read")?.value;
+  if (!sessionId) return Response.json({ error: "Sesi dokumen tidak ditemukan. Buka PDF terlebih dahulu." }, { status: 403 });
+  if (cookieStore.get("ac_policy_open_event")?.value !== competition.id) {
+    return Response.json({ error: "PDF belum dibuka untuk event yang dipilih. Buka kembali buku panduan event tersebut." }, { status: 403 });
+  }
+  const documentVersion = await getSetting("privacy.policy_version");
 
   try {
     await db.$transaction(async (tx) => {
       const result = await tx.policyReadSession.updateMany({
-        where: { id: sessionId, userId: actor.id, documentVersion, completedAt: { not: null }, consentedAt: null, consumedAt: null, expiresAt: { gt: now } },
+        where: { id: sessionId, userId: actor.id, documentVersion, consentedAt: null, consumedAt: null, expiresAt: { gt: now } },
         data: { consentedAt: now },
       });
       if (!result.count) {
@@ -26,10 +43,17 @@ export async function POST(request: Request) {
       }
       await tx.participantProfile.update({ where: { userId: actor.id }, data: { privacyConsentAt: now, privacyPolicyVersion: documentVersion } });
     });
-    return Response.json({ consented: true, documentVersion });
+    cookieStore.set("ac_policy_event", competition.id, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "lax",
+      path: "/",
+      maxAge: 30 * 60,
+    });
+    return Response.json({ consented: true, documentVersion, competitionId: competition.id });
   } catch (error) {
     if (error instanceof Error && error.message === "POLICY_CONSENT_NOT_READY") {
-      return Response.json({ error: "Gulir buku panduan sampai bagian paling bawah terlebih dahulu." }, { status: 409 });
+      return Response.json({ error: "Sesi PDF belum valid atau sudah kedaluwarsa. Buka kembali dari halaman Event." }, { status: 409 });
     }
     console.error("[policy-consent] failed", error);
     return Response.json({ error: "Persetujuan kebijakan belum berhasil disimpan." }, { status: 500 });

@@ -516,6 +516,8 @@ export type Column<T> = {
   /** Nilai untuk urut & CSV; default: row[key]. */
   value?: (row: T) => string | number;
   sortable?: boolean;
+  /** Nilai khusus untuk urutan (mis. urutan jenjang); tidak dipakai untuk CSV. */
+  sortValue?: (row: T) => string | number;
   align?: "left" | "right" | "center";
   /** Sembunyikan di kartu HP (kolom sekunder). */
   secondary?: boolean;
@@ -584,8 +586,8 @@ export function DataTable<T>({
     const col = columns.find((c) => c.key === sort.key);
     if (col) {
       list = [...list].sort((a, b) => {
-        const x = cellValue(a, col);
-        const y = cellValue(b, col);
+        const x = col.sortValue ? col.sortValue(a) : cellValue(a, col);
+        const y = col.sortValue ? col.sortValue(b) : cellValue(b, col);
         return (typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y), "id")) * sort.dir;
       });
     }
@@ -734,7 +736,8 @@ export function DataTable<T>({
                     <button
                       type="button"
                       onClick={() =>
-                        setSort((s) => (s?.key === c.key ? { key: c.key, dir: s.dir === 1 ? -1 : 1 } : { key: c.key, dir: 1 }))
+                        // Siklus: naik → turun → kembali ke urutan default.
+                        setSort((s) => (s?.key !== c.key ? { key: c.key, dir: 1 } : s.dir === 1 ? { key: c.key, dir: -1 } : null))
                       }
                       className="inline-flex items-center gap-1 hover:text-ink"
                     >

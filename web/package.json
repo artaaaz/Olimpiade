@@ -16,6 +16,8 @@
     "db:seed": "node scripts/seed-superadmin.mjs",
     "db:bootstrap-admin": "node scripts/seed-superadmin.mjs --admin-only",
     "db:seed:master": "node scripts/seed-master.mjs",
+    "db:seed:demo": "node scripts/seed-demo-subjects.mjs",
+    "db:seed:demo-subjects": "node scripts/seed-demo-subjects.mjs",
     "db:seed:registration": "node scripts/seed-registration-config.mjs",
     "db:cleanup:demo": "node scripts/cleanup-demo-data.mjs",
     "db:studio": "prisma studio"

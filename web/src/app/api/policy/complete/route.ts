@@ -16,6 +16,12 @@ export async function POST(request: Request) {
     where: { id: sessionId, userId: actor.id, documentVersion, completedAt: null, consentedAt: null, consumedAt: null, expiresAt: { gt: new Date() } },
     data: { completedAt: new Date() },
   });
-  if (!result.count) return Response.json({ error: "Sesi dokumen tidak valid atau sudah kedaluwarsa." }, { status: 403 });
+  if (!result.count) {
+    const completed = await db.policyReadSession.findFirst({
+      where: { id: sessionId, userId: actor.id, documentVersion, completedAt: { not: null }, consumedAt: null, expiresAt: { gt: new Date() } },
+      select: { id: true },
+    });
+    if (!completed) return Response.json({ error: "Sesi dokumen tidak valid atau sudah kedaluwarsa." }, { status: 403 });
+  }
   return Response.json({ completed: true, documentVersion });
 }

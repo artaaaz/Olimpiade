@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { ThemeLogo } from "@/components/brand/theme-logo";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { adminNavGroups, type AdminNavGroup } from "@/lib/navigation";
@@ -102,9 +103,7 @@ function AdminNavList({
 function Brand({ showText = true }: { showText?: boolean }) {
   return (
     <Link href="/admin" className="flex min-w-0 items-center gap-2.5" aria-label="Panel Admin, ke Dashboard">
-      <span className="flex size-10 flex-none items-center justify-center rounded-[12px] bg-brand-lime text-[14px] font-semibold text-brand-navy">
-        AC
-      </span>
+      <ThemeLogo framed className="size-10 flex-none" />
       {showText && (
         <span className="flex min-w-0 flex-col leading-tight">
           <span className="truncate text-[15px] font-semibold tracking-tight">Panel Admin</span>

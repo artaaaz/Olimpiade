@@ -1,29 +1,36 @@
 import { getCurrentActor } from "@/server/auth/session";
 import { db } from "@/server/db";
 import { isCurrentFreeEvidenceConfiguration } from "@/server/modules/registrations/policies";
+import { getProfile, isProfileComplete } from "@/server/modules/profile/service";
+import { subjectsForEducationLevel } from "@/lib/registration-flow";
 
-export async function GET() {
+export async function GET(request: Request) {
   const actor = await getCurrentActor();
   if (!actor) return Response.json({ error: "Silakan masuk terlebih dahulu." }, { status: 401 });
   if (actor.role !== "PARTICIPANT") return Response.json({ error: "Khusus akun peserta." }, { status: 403 });
 
   const now = new Date();
+  const rawEventId = new URL(request.url).searchParams.get("eventId");
+  if (rawEventId !== null && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rawEventId)) {
+    return Response.json({ config: null, code: "INVALID_EVENT_ID", error: "ID event yang dipilih tidak valid." }, { status: 400 });
+  }
+  const requestedEventId = rawEventId ?? undefined;
   const competition = await db.competition.findFirst({
     where: {
+      ...(requestedEventId ? { id: requestedEventId } : {}),
       status: "PUBLISHED",
-      freeRegistrationEnabled: true,
       registrationOpenAt: { lte: now },
       registrationCloseAt: { gt: now },
     },
-    orderBy: { registrationOpenAt: "asc" },
+    orderBy: { registrationOpenAt: "desc" },
     include: {
       freeRequirements: {
         where: { isActive: true, isRequired: true, inputType: "FILE_UPLOAD" },
         orderBy: { sortOrder: "asc" },
-        select: { id: true, title: true, description: true, minFiles: true, sortOrder: true },
+        select: { id: true, title: true, description: true, minFiles: true, sortOrder: true, actionUrl: true, actionLabel: true, inputType: true },
       },
       subjects: {
-        where: { status: "SCHEDULED" },
+        where: { status: "SCHEDULED", subject: { isActive: true } },
         orderBy: { windowStartAt: "asc" },
         select: {
           id: true,
@@ -32,30 +39,95 @@ export async function GET() {
       },
     },
   });
-  if (!competition) return Response.json({ config: null });
-
-  if (!isCurrentFreeEvidenceConfiguration(competition.freeRequirements)) {
-    return Response.json({ config: null, error: "Persyaratan event belum dikonfigurasi sesuai aturan terbaru. Hubungi Admin." }, { status: 409 });
+  if (!competition) {
+    if (requestedEventId) console.error("[registration-config] selected event is not published/open for registration", { competitionId: requestedEventId });
+    return Response.json({ config: null, code: requestedEventId ? "EVENT_UNAVAILABLE" : "NO_ACTIVE_EVENT", error: requestedEventId ? "Event yang dipilih sudah tidak aktif atau pendaftarannya ditutup." : "Belum ada event aktif yang bisa dipilih." }, { status: requestedEventId ? 404 : 200 });
   }
 
-  const profile = await db.participantProfile.findUnique({ where: { userId: actor.id }, select: { educationLevelId: true } });
+  const freeConfigurationValid = !competition.freeRegistrationEnabled || isCurrentFreeEvidenceConfiguration(competition.freeRequirements);
+  const kisiGrantedCount = await db.registration.count({ where: { competitionId: competition.id, kisiGrantedAt: { not: null } } });
+
+  const profile = await getProfile(actor.id);
+  if (!profile || !isProfileComplete(profile) || !profile.educationLevelId) {
+    return Response.json({ error: "Lengkapi profil dan pilih jenjang pendidikan sebelum mendaftar.", code: "PROFILE_INCOMPLETE", redirectTo: "/profil" }, { status: 409 });
+  }
+  const eventSubjects = competition.subjects.map((subject) => ({
+    id: subject.id,
+    name: subject.subject.name,
+    educationLevelId: subject.subject.educationLevelId,
+  }));
+  const subjectsForLevel = subjectsForEducationLevel(eventSubjects, profile.educationLevelId);
+  const subjectConfigError = subjectsForLevel.length === 0
+    ? competition.subjects.length === 0
+      ? "Event aktif belum memiliki mata pelajaran terjadwal. Hubungi panitia."
+      : `Event aktif belum memiliki mata pelajaran terjadwal untuk jenjang ${profile.educationLevel?.name ?? "profilmu"}. Hubungi panitia.`
+    : undefined;
+  if (subjectConfigError) {
+    console.error("[registration-config] active event has no scheduled subjects for participant level", {
+      competitionId: competition.id,
+      educationLevelId: profile.educationLevelId,
+      scheduledSubjects: competition.subjects.length,
+    });
+  }
   const existing = await db.registration.findFirst({
     where: { userId: actor.id, competitionId: competition.id, status: { not: "CANCELLED" } },
     select: {
       id: true,
       status: true,
       registrationType: true,
-      submissions: { select: { freeRequirementId: true, status: true, reviewNote: true } },
+      priceAmount: true,
+      submissions: { select: { freeRequirementId: true, status: true, reviewNote: true, valueText: true } },
+      payments: { where: { purpose: "REGISTRATION" }, orderBy: { createdAt: "desc" }, take: 1, select: { id: true, qrPayload: true, amount: true, status: true, expiresAt: true, manualProofFileKey: true, manualProofUploadedAt: true } },
+      subjects: { select: { competitionSubjectId: true, competitionSubject: { select: { subject: { select: { name: true } } } } } },
     },
   });
   return Response.json({
     config: {
       competition: { id: competition.id, name: competition.name },
-      requirements: competition.freeRequirements,
-      existingRegistration: existing,
-      subjects: competition.subjects
-        .filter((subject) => subject.subject.educationLevelId === profile?.educationLevelId)
-        .map(({ id, subject }) => ({ id, name: subject.name })),
+      educationLevel: profile?.educationLevel?.name ?? "Belum diatur",
+      requirements: competition.freeRegistrationEnabled && freeConfigurationValid ? competition.freeRequirements : [],
+      freeEnabled: competition.freeRegistrationEnabled && freeConfigurationValid,
+      vipEnabled: competition.vipRegistrationEnabled,
+      maxSubjectsFree: competition.maxSubjectsFree,
+      maxSubjectsVip: competition.maxSubjectsVip,
+      pricing: {
+        vipPrice: competition.vipPrice.toString(),
+        vipIncludedSubjects: competition.vipIncludedSubjects,
+        vipExtraSubjectPrice: competition.vipExtraSubjectPrice.toString(),
+      },
+      kisi: {
+        quota: competition.kisiQuota,
+        vipCount: competition.kisiVipCount,
+        freeCount: competition.kisiFreeCount,
+        granted: kisiGrantedCount,
+      },
+      existingRegistration: existing ? {
+        id: existing.id,
+        status: existing.status,
+        registrationType: existing.registrationType,
+        priceAmount: existing.priceAmount.toString(),
+        submissions: existing.submissions,
+        subjectNames: existing.subjects.flatMap((item) => item.competitionSubject?.subject?.name ? [item.competitionSubject.subject.name] : []),
+        subjects: existing.subjects.flatMap((item) => item.competitionSubject?.subject?.name
+          ? [{ competitionSubjectId: item.competitionSubjectId, competitionSubject: { subject: { name: item.competitionSubject.subject.name } } }]
+          : []),
+        payment: existing.payments[0] ? {
+          id: existing.payments[0].id,
+          qrPayload: existing.payments[0].qrPayload ?? "",
+          amount: existing.payments[0].amount.toString(),
+          status: existing.payments[0].status,
+          expiresAt: existing.payments[0].expiresAt,
+          hasProof: Boolean(existing.payments[0].manualProofFileKey),
+          hasUploadedProof: Boolean(existing.payments[0].manualProofUploadedAt),
+        } : null,
+      } : null,
+      subjects: subjectsForLevel.map(({ id, name }) => ({ id, name })),
     },
+    error: subjectConfigError ?? (competition.freeRegistrationEnabled && !freeConfigurationValid
+      ? `Persyaratan Gratis belum dikonfigurasi sesuai aturan terbaru.${competition.vipRegistrationEnabled ? " Jalur VIP masih tersedia." : ""}`
+      : !competition.freeRegistrationEnabled && !competition.vipRegistrationEnabled
+        ? "Event aktif, tetapi jalur Gratis dan VIP belum dibuka oleh panitia."
+        : undefined),
+    code: subjectConfigError ? "NO_SUBJECTS_FOR_LEVEL" : undefined,
   });
 }

@@ -10,6 +10,7 @@ test("payment screenshot upload does not settle a payment and only rejected evid
   const now = new Date("2026-12-11T00:00:00Z");
   assert.equal(canUploadPaymentProof("PENDING", future, now), true);
   assert.equal(canUploadPaymentProof("REJECTED", future, now), true);
+  assert.equal(canUploadPaymentProof("REJECTED", new Date(now.getTime() - 1), now), true);
   assert.equal(canUploadPaymentProof("PENDING_VERIFICATION", future, now), false);
   assert.equal(canUploadPaymentProof("PAID", future, now), false);
   assert.equal(canUploadPaymentProof("PENDING", now, now), false);

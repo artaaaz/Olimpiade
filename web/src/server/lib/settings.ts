@@ -10,6 +10,7 @@ import { writeAudit } from "./audit";
  */
 export const SETTING_DEFAULTS = {
   "registration.twibbon_url": "",
+  "payment.static_qris_file_key": "",
   "exam.open_before_minutes": 30, // tombol masuk ujian aktif 30 menit sebelum mulai
   "exam.grace_seconds": 30, // DEC-33
   "exam.heartbeat_seconds": 60,

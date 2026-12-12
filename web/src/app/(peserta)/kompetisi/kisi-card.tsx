@@ -1,155 +1,100 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Icon } from "@/components/ui/icon";
 import { Badge, Button, Card, cx } from "@/components/ui/primitives";
-import { useAddedSubjects } from "@/lib/demo/added-subjects";
-import { claimKisiDemo, resetKisiDemo, useKisiClaims } from "@/lib/demo/kisi";
-import { openEvent } from "@/lib/sample/event";
-import { baseSubjectNames } from "@/lib/sample/kompetisi";
 
-/** Peserta contoh: VIP, pendaftar aktif ke-128 → berhak kisi-kisi. */
-const DEMO_TIER: "VIP" | "FREE" = "VIP";
-const DEMO_RANK = 128;
+type Claim = { id: string; competitionSubjectId: string; subject: string; ready: boolean };
+type RegistrationKisi = {
+  id: string;
+  competitionName: string;
+  registrationType: "VIP" | "FREE";
+  registrationStatus: string;
+  eligible: boolean;
+  paymentVerified: boolean;
+  allowance: number;
+  remaining: number;
+  claims: Claim[];
+  options: Array<{ competitionSubjectId: string; subject: string }>;
+};
 
-/**
- * Kisi-kisi gratis untuk N pendaftar pertama (DEMO).
- * VIP pilih 2 mapel, Gratis 1 mapel, dari mapel yang diikuti. Pilihan final.
- * Backend: server/modules/kisi/service.ts (getMyKisi, claimKisi, getKisiDownload).
- */
 export function KisiCard() {
-  const { quota, vip, free } = openEvent.kisi;
-  const allowance = DEMO_TIER === "VIP" ? vip : free;
-  const added = useAddedSubjects().filter((n) => !baseSubjectNames.includes(n));
-  const owned = [...baseSubjectNames, ...added];
-  const claimed = useKisiClaims();
-  const left = Math.max(0, allowance - claimed.length);
-  const [picked, setPicked] = useState<string[]>([]);
-  const [confirming, setConfirming] = useState(false);
+  const [registrations, setRegistrations] = useState<RegistrationKisi[]>([]);
+  const [picked, setPicked] = useState<Record<string, string[]>>({});
+  const [confirming, setConfirming] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
 
-  const toggle = (n: string) =>
-    setPicked((p) => (p.includes(n) ? p.filter((x) => x !== n) : p.length >= left ? p : [...p, n]));
+  const load = useCallback(async () => {
+    setError("");
+    try {
+      const response = await fetch("/api/kisi", { cache: "no-store" });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error?.message ?? "Hak kisi-kisi gagal dimuat.");
+      setRegistrations(body.registrations);
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Hak kisi-kisi gagal dimuat."); }
+    finally { setLoading(false); }
+  }, []);
 
-  function download(subject: string) {
-    // DEMO: berkas contoh. Asli: unduh berkas kisi-kisi dari penyimpanan (getKisiDownload).
-    const blob = new Blob([`KISI-KISI ${subject.toUpperCase()} (CONTOH)\n${openEvent.name}\n\nBerkas resmi diunggah panitia.`], {
-      type: "text/plain",
+  useEffect(() => {
+    const timer = window.setTimeout(() => void load(), 0);
+    return () => window.clearTimeout(timer);
+  }, [load]);
+
+  const toggle = (registration: RegistrationKisi, subjectId: string) => {
+    setPicked((current) => {
+      const currentIds = current[registration.id] ?? [];
+      const selected = currentIds.includes(subjectId)
+        ? currentIds.filter((id) => id !== subjectId)
+        : currentIds.length >= registration.remaining ? currentIds : [...currentIds, subjectId];
+      return { ...current, [registration.id]: selected };
     });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = `kisi-kisi-${subject.toLowerCase().replace(/\s+/g, "-")}.txt`;
-    a.click();
-    URL.revokeObjectURL(a.href);
-  }
+    setConfirming("");
+  };
+
+  const submit = async (registration: RegistrationKisi) => {
+    const ids = picked[registration.id] ?? [];
+    if (!ids.length || busy) return;
+    setBusy(registration.id); setError(""); setMessage("");
+    try {
+      const response = await fetch("/api/kisi/claims", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ registrationId: registration.id, competitionSubjectIds: ids }) });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error?.message ?? "Pilihan kisi-kisi gagal disimpan.");
+      setPicked((current) => ({ ...current, [registration.id]: [] }));
+      setConfirming("");
+      setMessage(`${body.claimed} pilihan kisi-kisi berhasil disimpan untuk ${registration.competitionName}.`);
+      await load();
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Pilihan kisi-kisi gagal disimpan."); }
+    finally { setBusy(""); }
+  };
 
   return (
     <Card as="section" aria-labelledby="kisi-title" className="flex flex-col gap-4 rounded-[20px] sm:p-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex flex-col gap-1">
-          <span className="flex flex-wrap items-center gap-2">
-            <h2 id="kisi-title" className="text-base font-bold">
-              Kisi-kisi gratis
-            </h2>
-            <Badge tone="lime">Pendaftar #{DEMO_RANK} dari {quota} pertama</Badge>
-          </span>
-          <span className="text-[13px] text-ink-muted">
-            Selamat! Kamu termasuk {quota} pendaftar pertama. Peserta {DEMO_TIER === "VIP" ? "VIP" : "Gratis"} dapat
-            kisi-kisi <b className="text-ink">{allowance} mapel</b> — pilih sendiri mapelnya.
-          </span>
+          <span className="flex flex-wrap items-center gap-2"><h2 id="kisi-title" className="text-base font-bold">Kisi-kisi event</h2><Badge tone="blue">Dari pendaftaran</Badge></span>
+          <span className="text-[13px] text-ink-muted">Hak akses mengikuti paket, status pembayaran, dan alokasi event yang tersimpan di akunmu.</span>
         </div>
-        <span className="tabular rounded-full bg-brand-blue-soft px-3 py-1.5 text-xs font-bold text-brand-blue-deep">
-          {claimed.length}/{allowance} dipilih
-        </span>
       </div>
-
-      {claimed.length > 0 && (
-        <ul className="flex flex-col gap-2">
-          {claimed.map((s) => (
-            <li key={s} className="flex flex-wrap items-center gap-3 rounded-2xl bg-canvas px-4 py-3">
-              <Icon name="book" size={18} className="text-brand-blue" />
-              <span className="flex-1 text-sm font-semibold">Kisi-kisi {s}</span>
-              <Button variant="outline" className="min-h-10 px-3.5 text-[13px]" onClick={() => download(s)}>
-                <Icon name="download" size={15} /> Unduh
-              </Button>
-            </li>
-          ))}
-        </ul>
-      )}
-
-      {left > 0 && (
-        <>
-          <fieldset>
-            <legend className="mb-2.5 text-[13px] font-semibold">
-              Pilih {left} mapel kisi-kisi {claimed.length ? "lagi" : ""}
-            </legend>
-            <div className="grid grid-cols-1 gap-2.5 min-[420px]:grid-cols-2">
-              {owned
-                .filter((n) => !claimed.includes(n))
-                .map((name) => {
-                  const on = picked.includes(name);
-                  const dis = !on && picked.length >= left;
-                  return (
-                    <label
-                      key={name}
-                      className={cx(
-                        "flex min-h-12 items-center gap-3 rounded-[14px] border-2 px-3.5 text-sm font-semibold transition",
-                        on ? "border-brand-blue bg-brand-blue-tint" : "border-line bg-surface",
-                        dis ? "cursor-not-allowed opacity-55" : "cursor-pointer hover:border-brand-blue/50",
-                      )}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={on}
-                        disabled={dis}
-                        onChange={() => {
-                          toggle(name);
-                          setConfirming(false);
-                        }}
-                        className="size-[18px] flex-none accent-brand-blue"
-                      />
-                      {name}
-                    </label>
-                  );
-                })}
-            </div>
-          </fieldset>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <span className="text-xs text-ink-muted">Pilihan kisi-kisi bersifat final dan tidak bisa diganti.</span>
-            {confirming ? (
-              <span className="flex flex-wrap gap-2">
-                <Button variant="outline" className="min-h-11 px-4" onClick={() => setConfirming(false)}>
-                  Batal
-                </Button>
-                <Button
-                  variant="blue"
-                  className="min-h-11 px-4"
-                  onClick={() => {
-                    claimKisiDemo(picked);
-                    setPicked([]);
-                    setConfirming(false);
-                  }}
-                >
-                  Ya, ambil {picked.join(" & ")}
-                </Button>
-              </span>
-            ) : (
-              <Button variant="blue" className="min-h-11 px-5" disabled={picked.length === 0} onClick={() => setConfirming(true)}>
-                Ambil kisi-kisi ({picked.length}/{left})
-              </Button>
-            )}
-          </div>
-        </>
-      )}
-
-      {claimed.length > 0 && (
-        <button
-          type="button"
-          onClick={resetKisiDemo}
-          className="self-start text-xs font-semibold text-ink-muted underline underline-offset-2 hover:text-ink"
-        >
-          Reset demo kisi-kisi
-        </button>
-      )}
+      {error && <p role="alert" className="rounded-xl bg-danger-soft p-3 text-sm text-danger">{error}</p>}
+      {message && <p role="status" className="rounded-xl bg-success-soft p-3 text-sm text-success">{message}</p>}
+      {loading ? <p className="py-4 text-sm text-ink-muted">Memuat pendaftaran…</p> : registrations.length === 0 ? <p className="rounded-xl bg-canvas p-4 text-sm text-ink-muted">Kamu belum memiliki pendaftaran event. Daftar event terlebih dahulu untuk melihat hak kisi-kisi.</p> : registrations.map((registration) => {
+        const selected = picked[registration.id] ?? [];
+        const claimedIds = new Set(registration.claims.map((claim) => claim.competitionSubjectId));
+        return <article key={registration.id} className="flex flex-col gap-3 rounded-2xl border border-line p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="font-bold">{registration.competitionName}</h3><p className="text-xs text-ink-muted">Paket {registration.registrationType} · status {registration.registrationStatus}</p></div><span className="tabular rounded-full bg-canvas px-3 py-1.5 text-xs font-bold">{registration.eligible ? `${registration.claims.length}/${registration.allowance} dipilih` : "Belum tersedia"}</span></div>
+          {!registration.eligible ? <p role="status" className="rounded-xl bg-canvas p-3 text-sm text-ink-muted">{registration.registrationType === "VIP" && !registration.paymentVerified ? "Hak VIP tersedia setelah pembayaran terverifikasi." : registration.registrationStatus !== "ACTIVE" ? "Hak kisi-kisi tersedia setelah pendaftaran aktif." : "Pendaftaran ini belum mendapat alokasi kisi-kisi dari kuota event."}</p> : <>
+            <p className="text-sm text-ink-muted">Paket {registration.registrationType} memperoleh maksimal <b className="text-ink">{registration.allowance} kisi-kisi</b>{registration.registrationType === "FREE" ? " (Gratis: 1 kisi-kisi)." : " (VIP: maksimal 2 kisi-kisi)."}</p>
+            {registration.claims.length > 0 && <ul className="flex flex-col gap-2">{registration.claims.map((claim) => <li key={claim.id} className="flex flex-wrap items-center gap-3 rounded-xl bg-canvas px-3 py-2.5"><Icon name="book" size={17} className="text-brand-blue" /><span className="flex-1 text-sm font-semibold">{claim.subject}</span>{claim.ready ? <a href={`/api/kisi/claims/${claim.id}/file`} className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-line bg-surface px-3 text-xs font-bold"><Icon name="download" size={14} />Unduh</a> : <span className="text-xs text-ink-muted">Belum tersedia</span>}</li>)}</ul>}
+            {registration.remaining > 0 && <>
+              {registration.options.length === 0 ? <p className="text-sm text-ink-muted">Belum ada mapel pada pendaftaran ini.</p> : <fieldset><legend className="mb-2 text-sm font-semibold">Pilih {registration.remaining} kisi-kisi lagi</legend><div className="grid gap-2 sm:grid-cols-2">{registration.options.filter((option) => !claimedIds.has(option.competitionSubjectId)).map((option) => { const checked = selected.includes(option.competitionSubjectId); const disabled = !checked && selected.length >= registration.remaining; return <label key={option.competitionSubjectId} className={cx("flex min-h-11 items-center gap-2 rounded-xl border px-3 text-sm font-semibold", checked ? "border-brand-blue bg-brand-blue-tint" : "border-line bg-surface", disabled && "cursor-not-allowed opacity-50")}><input type="checkbox" checked={checked} disabled={disabled} onChange={() => toggle(registration, option.competitionSubjectId)} className="size-4 accent-brand-blue" />{option.subject}</label>; })}</div></fieldset>}
+              <div className="flex flex-wrap items-center justify-between gap-3"><span className="text-xs text-ink-muted">Pilihan yang disimpan bersifat final.</span>{confirming === registration.id ? <span className="flex flex-wrap gap-2"><Button variant="outline" className="min-h-10 px-3" onClick={() => setConfirming("")}>Batal</Button><Button variant="blue" disabled={busy !== "" || !selected.length} className="min-h-10 px-3" onClick={() => void submit(registration)}>{busy === registration.id ? "Menyimpan…" : `Konfirmasi ${selected.length} pilihan`}</Button></span> : <Button variant="blue" disabled={!selected.length || busy !== ""} className="min-h-10 px-4" onClick={() => setConfirming(registration.id)}>Pilih kisi-kisi ({selected.length}/{registration.remaining})</Button>}</div>
+            </>}
+          </>}
+        </article>;
+      })}
     </Card>
   );
 }

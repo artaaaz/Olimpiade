@@ -4,6 +4,7 @@ import type { Actor } from "@/server/auth/session";
 import { db, type Tx } from "@/server/db";
 import { writeAudit } from "@/server/lib/audit";
 import { AppError, invalidState, notFound } from "@/server/lib/errors";
+import { hasKisiEntitlement, kisiAllowance } from "@/server/modules/registrations/policies";
 
 /**
  * Sub-event "kisi-kisi gratis".
@@ -52,15 +53,23 @@ export async function getMyKisi(userId: string, registrationId: string) {
   const reg = await db.registration.findFirst({
     where: { id: registrationId, userId },
     include: {
-      competition: { select: { kisiVipCount: true, kisiFreeCount: true } },
+      competition: { select: { name: true, kisiVipCount: true, kisiFreeCount: true } },
       subjects: { include: { competitionSubject: { include: { subject: true } } } },
       kisiClaims: { include: { competitionSubject: { include: { subject: true } } } },
+      payments: { where: { purpose: "REGISTRATION", status: "PAID" }, select: { amount: true } },
     },
   });
   if (!reg) throw notFound("Pendaftaran");
-  const allowance = reg.registrationType === "VIP" ? reg.competition.kisiVipCount : reg.competition.kisiFreeCount;
+  const configuredAllowance = reg.registrationType === "VIP" ? reg.competition.kisiVipCount : reg.competition.kisiFreeCount;
+  const allowance = kisiAllowance(reg.registrationType, configuredAllowance);
+  const paymentVerified = (reg.registrationType === "FREE" && reg.priceAmount === BigInt(0)) || reg.payments.some((payment) => payment.amount === reg.priceAmount);
   return {
-    eligible: !!reg.kisiGrantedAt,
+    id: reg.id,
+    competitionName: reg.competition.name,
+    registrationType: reg.registrationType,
+    registrationStatus: reg.status,
+    eligible: hasKisiEntitlement({ status: reg.status, registrationType: reg.registrationType, earlySlotGranted: !!reg.kisiGrantedAt, priceAmount: reg.priceAmount, paidAmounts: reg.payments.map((payment) => payment.amount) }),
+    paymentVerified,
     allowance,
     remaining: Math.max(0, allowance - reg.kisiClaims.length),
     claims: reg.kisiClaims.map((k) => ({
@@ -71,6 +80,16 @@ export async function getMyKisi(userId: string, registrationId: string) {
     })),
     options: reg.subjects.map((s) => ({ competitionSubjectId: s.competitionSubjectId, subject: s.competitionSubject.subject.name })),
   };
+}
+
+/** Daftar hak kisi-kisi selalu berdasarkan pendaftaran milik session peserta. */
+export async function listMyKisi(userId: string) {
+  const registrations = await db.registration.findMany({
+    where: { userId, status: { not: "CANCELLED" } },
+    orderBy: [{ submittedAt: "desc" }, { createdAt: "desc" }],
+    select: { id: true },
+  });
+  return Promise.all(registrations.map(({ id }) => getMyKisi(userId, id)));
 }
 
 export const claimKisiSchema = z.object({
@@ -87,11 +106,14 @@ export async function claimKisi(actor: Actor, raw: unknown) {
     await tx.$executeRaw`SELECT 1 FROM registrations WHERE id = ${input.registrationId}::uuid AND user_id = ${actor.id}::uuid FOR UPDATE`;
     const reg = await tx.registration.findFirst({
       where: { id: input.registrationId, userId: actor.id },
-      include: { competition: true, subjects: { select: { competitionSubjectId: true } }, kisiClaims: true },
+      include: { competition: true, subjects: { select: { competitionSubjectId: true } }, kisiClaims: true, payments: { where: { purpose: "REGISTRATION", status: "PAID" }, select: { amount: true } } },
     });
     if (!reg) throw notFound("Pendaftaran");
     if (reg.status !== "ACTIVE") throw invalidState("Kisi-kisi bisa dipilih setelah pendaftaranmu aktif.");
     if (!reg.kisiGrantedAt) throw invalidState(`Kisi-kisi gratis hanya untuk ${reg.competition.kisiQuota} pendaftar pertama.`);
+    if (!hasKisiEntitlement({ status: reg.status, registrationType: reg.registrationType, earlySlotGranted: !!reg.kisiGrantedAt, priceAmount: reg.priceAmount, paidAmounts: reg.payments.map((payment) => payment.amount) })) {
+      throw invalidState("Pembayaran pendaftaran belum terverifikasi.");
+    }
 
     const owned = new Set(reg.subjects.map((s) => s.competitionSubjectId));
     const already = new Set(reg.kisiClaims.map((k) => k.competitionSubjectId));
@@ -99,7 +121,8 @@ export async function claimKisi(actor: Actor, raw: unknown) {
       if (!owned.has(id)) throw new AppError("VALIDATION", "Kisi-kisi hanya untuk mapel yang kamu ikuti.");
       if (already.has(id)) throw new AppError("CONFLICT", "Mapel ini sudah dipilih.");
     }
-    const allowance = reg.registrationType === "VIP" ? reg.competition.kisiVipCount : reg.competition.kisiFreeCount;
+    const configuredAllowance = reg.registrationType === "VIP" ? reg.competition.kisiVipCount : reg.competition.kisiFreeCount;
+    const allowance = kisiAllowance(reg.registrationType, configuredAllowance);
     if (already.size + ids.length > allowance) {
       throw new AppError("VALIDATION", `Jatah kisi-kisimu ${allowance} mapel (sisa ${Math.max(0, allowance - already.size)}).`);
     }
@@ -113,9 +136,10 @@ export async function claimKisi(actor: Actor, raw: unknown) {
 export async function getKisiDownload(actor: Actor, claimId: string) {
   const k = await db.kisiClaim.findFirst({
     where: { id: claimId, registration: { userId: actor.id, status: "ACTIVE" } },
-    include: { competitionSubject: { include: { subject: true } } },
+    include: { competitionSubject: { include: { subject: true } }, registration: { include: { competition: true, payments: { where: { purpose: "REGISTRATION", status: "PAID" }, select: { amount: true } } } } },
   });
   if (!k) throw notFound("Kisi-kisi");
+  if (!hasKisiEntitlement({ status: k.registration.status, registrationType: k.registration.registrationType, earlySlotGranted: !!k.registration.kisiGrantedAt, priceAmount: k.registration.priceAmount, paidAmounts: k.registration.payments.map((payment) => payment.amount) })) throw notFound("Kisi-kisi");
   if (!k.competitionSubject.kisiFileKey) throw invalidState(`Kisi-kisi ${k.competitionSubject.subject.name} belum diunggah panitia.`);
   await db.kisiClaim.update({ where: { id: k.id }, data: { downloadCount: { increment: 1 } } });
   return { fileKey: k.competitionSubject.kisiFileKey, subject: k.competitionSubject.subject.name };
