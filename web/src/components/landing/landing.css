@@ -1,0 +1,92 @@
+/*
+ * Animasi landing page. Sengaja hanya memakai transform & opacity (tanpa blur
+ * bergerak / backdrop-filter besar) supaya ringan di laptop dan HP kelas bawah.
+ */
+.lp {
+  --lp-ease: cubic-bezier(0.22, 0.9, 0.28, 1);
+}
+
+/* Reveal saat discroll: konten tetap terlihat bila JS belum jalan. */
+.lp.lp-ready .rv {
+  opacity: 0;
+  transform: translateY(28px);
+  transition:
+    opacity 0.8s var(--lp-ease),
+    transform 0.8s var(--lp-ease);
+  transition-delay: var(--d, 0s);
+}
+.lp.lp-ready .rv.rv-left { transform: translateX(-32px); }
+.lp.lp-ready .rv.rv-right { transform: translateX(32px); }
+.lp.lp-ready .rv.rv-pop { transform: scale(0.85); }
+.lp.lp-ready .rv.in { opacity: 1; transform: none; }
+
+/* Judul hero naik dari balik mask, baris demi baris. */
+.lp-line { display: block; overflow: hidden; padding-bottom: 0.06em; }
+.lp-line > span { display: inline-block; transform: translateY(110%); animation: lp-up 1s var(--lp-ease) forwards; }
+.lp-line:nth-child(2) > span { animation-delay: 0.12s; }
+.lp-line:nth-child(3) > span { animation-delay: 0.24s; }
+@keyframes lp-up { to { transform: none; } }
+
+/* Garis bawah & percikan digambar. */
+.lp-draw path { stroke-dasharray: 420; stroke-dashoffset: 420; animation: lp-draw 1.2s 0.8s var(--lp-ease) forwards; }
+.lp-spark path { stroke-dasharray: 120; stroke-dashoffset: 120; }
+.lp-hero-spark path { animation: lp-draw 1.1s 1s var(--lp-ease) forwards; }
+.rv.in .lp-spark path { animation: lp-draw 1s 0.3s var(--lp-ease) forwards; }
+@keyframes lp-draw { to { stroke-dashoffset: 0; } }
+
+.lp-fade { opacity: 0; animation: lp-fade 0.9s var(--lp-ease) forwards; animation-delay: var(--d, 0s); }
+@keyframes lp-fade { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: none; } }
+
+.lp-phone-in { opacity: 0; animation: lp-phone-in 1.3s 0.3s var(--lp-ease) forwards; }
+@keyframes lp-phone-in { from { opacity: 0; transform: translateY(60px) scale(0.92) rotate(4deg); } to { opacity: 1; transform: none; } }
+
+.lp-float { animation: lp-float 6s ease-in-out infinite; }
+@keyframes lp-float { 0%, 100% { transform: translateY(0) rotate(5deg); } 50% { transform: translateY(-12px) rotate(6.5deg); } }
+
+.lp-bob { animation: lp-bob 5s ease-in-out infinite; animation-delay: var(--fd, 0s); }
+@keyframes lp-bob { 50% { transform: translateY(-8px) rotate(3deg); } }
+
+.lp-drift { animation: lp-drift 14s ease-in-out infinite alternate; }
+@keyframes lp-drift { to { transform: translate3d(-40px, 30px, 0) scale(1.06); } }
+
+.lp-ping::before { content: ""; position: absolute; inset: 0; border-radius: 999px; background: currentColor; animation: lp-ping 2s cubic-bezier(0, 0, 0.2, 1) infinite; }
+@keyframes lp-ping { 75%, 100% { transform: scale(2.2); opacity: 0; } }
+
+/* Strip berjalan: konten digandakan, digeser -50% lalu berulang. */
+.lp-marquee { display: flex; width: max-content; animation: lp-marquee 38s linear infinite; }
+.lp-marquee-wrap:hover .lp-marquee { animation-play-state: paused; }
+@keyframes lp-marquee { to { transform: translate3d(-50%, 0, 0); } }
+
+/* Pola titik halus pengisi latar. */
+.lp-dots { background-image: radial-gradient(rgba(20, 24, 58, 0.13) 1px, transparent 1px); background-size: 18px 18px; }
+.dark .lp-dots { background-image: radial-gradient(rgba(255, 255, 255, 0.09) 1px, transparent 1px); }
+.lp-fade-mask { mask-image: radial-gradient(ellipse at center, black 30%, transparent 75%); }
+
+.lp-bar { transform-origin: left; transform: scaleX(0); transition: transform 1.2s var(--lp-ease) 0.3s; }
+.rv.in .lp-bar, .lp:not(.lp-ready) .lp-bar { transform: scaleX(1); }
+
+.lp-nav { animation: lp-drop 0.9s var(--lp-ease) both; }
+@keyframes lp-drop { from { transform: translateY(-100%); opacity: 0; } }
+
+/*
+ * Kursor klasik: titik + cincin. Wadah luar hanya digeser (transform dari JS),
+ * ukuran/warna diatur di <span> dalam lewat class pada <html>.
+ */
+html.lp-cursor-on, html.lp-cursor-on * { cursor: none !important; }
+.lp-cursor-dot, .lp-cursor-ring { position: fixed; top: 0; left: 0; z-index: 90; pointer-events: none; will-change: transform; transform: translate3d(-100px, -100px, 0); }
+.lp-cursor-dot span, .lp-cursor-ring span { position: absolute; border-radius: 999px; transform: translate(-50%, -50%); transition: width 0.3s var(--lp-ease), height 0.3s var(--lp-ease), background-color 0.3s, border-color 0.3s, opacity 0.3s; }
+.lp-cursor-dot span { width: 7px; height: 7px; background: #3a4efb; }
+.lp-cursor-ring span { width: 34px; height: 34px; border: 1.5px solid rgba(58, 78, 251, 0.45); }
+.dark .lp-cursor-dot span { background: #62e4d4; }
+.dark .lp-cursor-ring span { border-color: rgba(98, 228, 212, 0.5); }
+.lp-cursor-hover .lp-cursor-ring span { width: 54px; height: 54px; background: rgba(58, 78, 251, 0.08); border-color: rgba(58, 78, 251, 0.6); }
+.dark.lp-cursor-hover .lp-cursor-ring span { background: rgba(98, 228, 212, 0.1); border-color: rgba(98, 228, 212, 0.7); }
+.lp-cursor-hover .lp-cursor-dot span { width: 4px; height: 4px; }
+.lp-cursor-down .lp-cursor-ring span { width: 26px; height: 26px; }
+.lp-cursor-hidden .lp-cursor-dot span, .lp-cursor-hidden .lp-cursor-ring span { opacity: 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  .lp *, .lp *::before { animation-duration: 0.01s !important; animation-iteration-count: 1 !important; transition-duration: 0.01s !important; }
+  .lp.lp-ready .rv { opacity: 1; transform: none; }
+  .lp-cursor-dot, .lp-cursor-ring { display: none; }
+}
