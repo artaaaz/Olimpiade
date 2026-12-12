@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { PageTransition } from "@/components/motion/page-transition";
+import { ThemeLogo } from "@/components/brand/theme-logo";
 import { VerificationFlow } from "./verification-flow";
 
 export const metadata: Metadata = { title: "Pemulihan password" };
@@ -9,7 +10,7 @@ export default function VerifikasiPage() {
     <PageTransition selector="[data-anim]" className="relative flex min-h-screen flex-col overflow-hidden bg-brand-navy lg:flex-row">
       <section className="bg-hero-gradient relative flex min-h-[280px] flex-col justify-center gap-3 overflow-hidden px-6 py-8 text-white sm:px-10 lg:min-h-screen lg:w-[46%] lg:p-12">
         <div aria-hidden className="absolute inset-0 bg-gradient-to-b from-brand-navy/35 via-brand-navy/20 to-brand-navy/55" />
-        <span className="relative flex size-10 items-center justify-center rounded-xl bg-white text-[15px] font-semibold text-brand-blue">AC</span>
+        <ThemeLogo framed className="relative size-10" />
         <h1 className="relative max-w-md text-3xl font-semibold tracking-tight sm:text-4xl">Pemulihan akun Aksara Champion.</h1>
         <p className="relative max-w-sm text-sm text-white/85">Hubungi panitia untuk bantuan sampai verifikasi email tersedia.</p>
       </section>

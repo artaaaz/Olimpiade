@@ -39,6 +39,11 @@ export function vipTotal(subjectCount: number, p: VipPricing): number {
   return vipPriceBreakdown(subjectCount, p).total;
 }
 
+/** Total jalur Gratis: lima mapel awal bernilai nol, mapel setelahnya berbayar. */
+export function freeTotal(subjectCount: number, includedSubjects = 5, extraSubjectPrice = 10_000): number {
+  return Math.max(0, subjectCount - Math.max(0, includedSubjects)) * extraSubjectPrice;
+}
+
 /**
  * Biaya menambah mapel setelah pendaftaran VIP aktif = selisih total baru − total lama.
  * Contoh (termasuk 5): punya 3, tambah 2 → Rp0 · punya 5, tambah 1 → Rp10.000.

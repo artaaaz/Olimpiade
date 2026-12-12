@@ -46,3 +46,4 @@ next-env.d.ts
 
 # Prisma client hasil generate
 /src/generated/
+/.local-postgres-demo/

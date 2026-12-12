@@ -3,7 +3,7 @@ import { getCurrentActor } from "@/server/auth/session";
 import { getSetting, setSetting, SETTING_DEFAULTS, type SettingKey } from "@/server/lib/settings";
 
 /** Pengaturan sistem yang benar-benar dipakai backend (twibbon punya route sendiri). */
-const EDITABLE = (Object.keys(SETTING_DEFAULTS) as SettingKey[]).filter((key) => key !== "registration.twibbon_url");
+const EDITABLE = (Object.keys(SETTING_DEFAULTS) as SettingKey[]).filter((key) => key !== "registration.twibbon_url" && key !== "payment.static_qris_file_key");
 
 const putSchema = z.object({
   key: z.enum(EDITABLE as [SettingKey, ...SettingKey[]]),

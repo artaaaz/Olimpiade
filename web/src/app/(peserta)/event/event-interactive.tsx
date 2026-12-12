@@ -1,43 +1,53 @@
 "use client";
 
-import Link from "next/link";
-import { useId, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useCallback, useId, useState } from "react";
 import { Icon } from "@/components/ui/icon";
 import { Card, IconTile, cx } from "@/components/ui/primitives";
 import { PolicyPdfReader } from "@/components/policy-pdf-reader";
 import {
   levels,
   subjectDuration,
-  subjectsByLevel,
   type LevelKey,
 } from "@/lib/sample/event";
+import { canConsentAfterPdfClose, registrationHandoffUrl } from "@/lib/policy-reading";
 
-/** Kartu panduan menahan alur event sampai PDF dibaca dan persetujuan tercatat server-side. */
-export function GuideCard() {
+/** Kartu panduan menahan alur event sampai PDF dibuka, ditutup, dan persetujuan tercatat server-side. */
+export function GuideCard({ eventId, initialPackage, alreadyConsented }: { eventId: string | null; initialPackage: "FREE" | "VIP" | null; alreadyConsented: boolean }) {
+  const router = useRouter();
   const [agreed, setAgreed] = useState(false);
   const [readerOpen, setReaderOpen] = useState(false);
-  const [policyReady, setPolicyReady] = useState(false);
+  // Peserta yang memilih paket sebelum membaca buku panduan diberi popup dan diarahkan ke PDF.
+  const [readPromptOpen, setReadPromptOpen] = useState(() => Boolean(eventId && initialPackage && !alreadyConsented));
+  const [pdfOpened, setPdfOpened] = useState(false);
+  const [pdfClosed, setPdfClosed] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
-  const saveConsent = async (checked: boolean) => {
-    if (!checked) {
-      setAgreed(false);
-      return;
-    }
+  const policyReady = canConsentAfterPdfClose({ pdfOpened, pdfClosed });
+  const saveConsent = (checked: boolean) => setAgreed(checked && policyReady);
+
+  const submitConsent = async () => {
+    if (!eventId || !policyReady || !agreed || saving) return;
     setSaving(true);
     setError("");
     try {
-      const response = await fetch("/api/policy/consent", { method: "POST", credentials: "same-origin" });
+      const response = await fetch("/api/policy/consent", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ competitionId: eventId }),
+      });
       const body = await response.json();
       if (!response.ok) throw new Error(body.error ?? "Persetujuan belum berhasil disimpan.");
-      setAgreed(true);
+      router.push(registrationHandoffUrl(eventId, initialPackage));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Persetujuan belum berhasil disimpan.");
     } finally {
       setSaving(false);
     }
   };
+  const markPdfOpened = useCallback(() => setPdfOpened(true), []);
 
   return (
     <Card as="section" id="buku-panduan" className="flex flex-col gap-4">
@@ -46,26 +56,38 @@ export function GuideCard() {
         <h2 className="text-lg font-bold">Buku panduan event</h2>
         <span className="text-[13px] text-ink-muted">PDF · wajib dibaca sebelum mendaftar</span>
       </div>
-      {!readerOpen && <button type="button" onClick={() => { setPolicyReady(false); setAgreed(false); setError(""); setReaderOpen(true); }} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border-[1.5px] border-brand-blue px-4 text-sm font-bold text-brand-blue-deep hover:bg-brand-blue-soft"><Icon name="book" size={18} />Buka buku panduan (PDF)</button>}
-      {readerOpen && <PolicyPdfReader onClose={() => { setReaderOpen(false); setPolicyReady(false); setAgreed(false); setError(""); }} onCompleted={() => setPolicyReady(true)} />}
-      <label className={`flex items-start gap-2.5 rounded-xl bg-canvas p-3 text-[13px] leading-normal ${policyReady ? "cursor-pointer" : "cursor-not-allowed opacity-60"}`}>
-        <input type="checkbox" checked={agreed} disabled={!policyReady || saving} onChange={(event) => void saveConsent(event.target.checked)} className="mt-0.5 size-[18px] flex-none accent-brand-blue" />
-        {saving ? "Menyimpan persetujuan…" : "Saya telah mencapai akhir buku panduan dan menyetujui kebijakan pendaftaran event."}
+      <button type="button" disabled={!eventId} onClick={() => { setError(""); setReaderOpen(true); }} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border-[1.5px] border-brand-blue px-4 text-sm font-bold text-brand-blue-deep hover:bg-brand-blue-soft disabled:cursor-not-allowed disabled:opacity-50"><Icon name="book" size={18} />Buka buku panduan (PDF)</button>
+      <label className={`flex items-start gap-2.5 text-sm leading-relaxed ${policyReady ? "cursor-pointer" : "cursor-not-allowed opacity-60"}`}>
+        <input type="checkbox" checked={agreed} disabled={!policyReady || saving} onChange={(event) => saveConsent(event.target.checked)} className="mt-0.5 size-[18px] flex-none accent-brand-blue" />
+        <span>Saya telah membaca buku panduan dan menyetujui seluruh kebijakan yang berlaku.</span>
       </label>
-      {error && <p role="alert" className="text-xs text-red-600">{error}</p>}
-      {agreed ? (
-        <Link href="/event/daftar" className="mt-auto inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-brand-blue text-[15px] font-bold text-white hover:bg-brand-blue-deep">
-          Lanjut pilih mapel <Icon name="arrowRight" size={18} />
-        </Link>
-      ) : (
-        <span aria-disabled="true" className="mt-auto flex min-h-12 items-center justify-center rounded-xl bg-brand-mist text-[15px] font-bold text-ink-muted">Lanjut pilih mapel</span>
+      {!eventId && <p role="alert" className="text-xs text-danger">Tidak ada event aktif yang dapat dipilih saat ini.</p>}
+      {error && <p role="alert" className="text-xs text-danger">{error}</p>}
+      <button type="button" disabled={!eventId || !policyReady || !agreed || saving} onClick={() => void submitConsent()} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-brand-blue px-4 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-50">
+        {saving ? "Menyimpan persetujuan…" : "Lanjut pilih paket"} <Icon name="arrowRight" size={18} />
+      </button>
+      {readPromptOpen && eventId && !readerOpen && (
+        <div className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-950/60 p-4">
+          <section role="alertdialog" aria-modal="true" aria-labelledby="read-prompt-title" className="flex w-full max-w-md flex-col gap-4 rounded-3xl bg-surface p-6 shadow-2xl">
+            <IconTile className="size-12 rounded-[14px]"><Icon name="book" /></IconTile>
+            <div className="flex flex-col gap-1.5">
+              <h3 id="read-prompt-title" className="text-lg font-bold">Silakan baca buku panduan terlebih dahulu</h3>
+              <p className="text-sm leading-relaxed text-ink-muted">Sebelum memilih paket Gratis atau VIP, baca buku panduan event ini dan setujui kebijakan yang berlaku.</p>
+            </div>
+            <div className="flex flex-wrap justify-end gap-2.5">
+              <button type="button" onClick={() => setReadPromptOpen(false)} className="inline-flex min-h-11 items-center justify-center rounded-xl border border-line px-4 text-sm font-bold text-ink-muted hover:bg-canvas">Nanti</button>
+              <button type="button" onClick={() => { setReadPromptOpen(false); setError(""); setReaderOpen(true); }} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-brand-blue px-4 text-sm font-bold text-white"><Icon name="book" size={18} />Buka buku panduan</button>
+            </div>
+          </section>
+        </div>
       )}
+      {readerOpen && eventId && <PolicyPdfReader eventId={eventId} onClose={() => { setReaderOpen(false); if (pdfOpened) setPdfClosed(true); }} onOpened={markPdfOpened} />}
     </Card>
   );
 }
 
 /** Daftar mapel per jenjang dengan tab. */
-export function SubjectsByLevel() {
+export function SubjectsByLevel({ subjectsByLevel }: { subjectsByLevel: Record<LevelKey, Array<{ name: string; durationMinutes: number }>> }) {
   const [level, setLevel] = useState<LevelKey>("SMA");
   const panelId = useId();
 
@@ -100,7 +122,7 @@ export function SubjectsByLevel() {
         </div>
       </div>
       <ul id={panelId} role="tabpanel" className="flex flex-wrap gap-2.5">
-        {subjectsByLevel[level].map((name) => (
+        {subjectsByLevel[level].map(({ name, durationMinutes }) => (
           <li
             key={name}
             className="inline-flex items-center gap-2 rounded-xl border border-line px-3.5 py-2.5 text-sm font-semibold"
@@ -108,7 +130,7 @@ export function SubjectsByLevel() {
             <span aria-hidden="true" className="size-2 rounded-full bg-brand-blue" />
             {name}
             <span className="text-xs font-medium text-ink-muted">
-              {subjectDuration(name)} mnt
+              {durationMinutes || subjectDuration(name)} mnt
             </span>
           </li>
         ))}

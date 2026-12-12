@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { ThemeLogo } from "@/components/brand/theme-logo";
 import { useCallback, useEffect, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { pesertaNav, type NavItem } from "@/lib/navigation";
@@ -42,9 +43,7 @@ function Logo({ showText = true }: { showText?: boolean }) {
       aria-label="Aksara Champion, ke Beranda"
       className="flex min-w-0 items-center gap-2.5"
     >
-      <span className="flex size-10 flex-none items-center justify-center rounded-[12px] bg-brand-navy text-[14px] font-semibold tracking-tight text-brand-lime">
-        AC
-      </span>
+      <ThemeLogo framed className="size-10 flex-none" />
       {showText && (
         <span className="flex min-w-0 flex-col leading-tight">
           <span className="truncate text-[15px] font-semibold tracking-tight">

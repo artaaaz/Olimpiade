@@ -3,24 +3,49 @@ import Link from "next/link";
 import { PageHeader } from "@/components/layout/page-header";
 import { Icon } from "@/components/ui/icon";
 import { Note } from "@/components/ui/primitives";
-import { myCertificates, pendingCertificates } from "@/lib/sample/sertifikat";
-import { requireParticipant } from "@/server/auth/session";
+import { redirect } from "next/navigation";
+import { getCurrentActor, requireParticipant } from "@/server/auth/session";
+import { listMyCertificates } from "@/server/modules/certificates/service";
 import { CertificateList } from "./certificate-list";
 
 export const metadata: Metadata = { title: "Sertifikat" };
 
-// UI-PAR-13: daftar sertifikat & piagam; setelah unduh → UI-PAR-19 (FC-09).
+// Sertifikat per mata pelajaran dari hasil ranking terpublikasi (lihat lib/medal).
 export default async function SertifikatPage() {
   await requireParticipant();
-  const certificates = myCertificates;
+  const actor = await getCurrentActor();
+  if (!actor) redirect("/login");
+  const rows = await listMyCertificates(actor.id);
+
+  const certificates = rows
+    .filter((r) => r.status === "ISSUED")
+    .map((r) => ({
+      id: r.id,
+      type: r.predikat === "Peserta Aktif" ? ("Partisipasi" as const) : ("Juara" as const),
+      title: `${r.medalLabel} · ${r.predikat}`,
+      holder: r.recipientName,
+      school: r.schoolName,
+      event: r.event,
+      subject: r.subject,
+      level: r.level,
+      number: r.number,
+      code: r.verificationCode,
+      issuedLabel: r.issuedAt ? new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Jakarta" }).format(r.issuedAt) : "-",
+      status: "VALID" as const,
+      pdfHref: `/api/sertifikat/${r.id}/pdf`,
+    }));
+
+  const pending = rows
+    .filter((r) => r.status === "PENDING")
+    .map((r) => ({ id: r.id, subject: r.subject, event: r.event, status: "Sedang diproses", note: "Sertifikat akan tersedia setelah PDF dibuat." }));
 
   return (
     <>
       <PageHeader
         title="Sertifikat"
-        subtitle="Unduh sertifikat partisipasi dan piagam juaramu"
+        subtitle="Satu sertifikat untuk setiap mata pelajaran sesuai medal yang kamu raih"
       />
-      <CertificateList certificates={certificates} pending={pendingCertificates} />
+      <CertificateList certificates={certificates} pending={pending} />
       <Note className="flex items-start gap-3">
         <Icon name="shield" size={18} className="mt-0.5 flex-none text-brand-blue" />
         <span>

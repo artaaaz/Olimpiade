@@ -9,17 +9,30 @@ import {
   VIP_EARLY_BENEFIT_LIMIT,
   VIP_INITIAL_LOYALTY_POINTS,
 } from "../src/server/modules/registrations/policies.ts";
-import { vipAddonPrice, vipTotal } from "../src/lib/pricing.ts";
+import { freeTotal, vipAddonPrice, vipTotal } from "../src/lib/pricing.ts";
 
 test("VIP includes 5 subjects and each extra subject costs Rp10.000", () => {
   const pricing = { vipPrice: 30000, vipIncludedSubjects: 5, vipExtraSubjectPrice: 10000 };
-  assert.equal(vipTotal(1, pricing), 30000);
-  assert.equal(vipTotal(5, pricing), 30000);
-  assert.equal(vipTotal(6, pricing), 40000);
-  assert.equal(vipTotal(10, pricing), 80000);
+  for (let count = 1; count <= 10; count += 1) {
+    assert.equal(vipTotal(count, pricing), 30000 + Math.max(0, count - 5) * 10000, `VIP ${count} mapel`);
+  }
   assert.equal(vipAddonPrice(5, 1, pricing), 10000);
   assert.equal(vipAddonPrice(3, 2, pricing), 0);
   assert.equal(vipAddonPrice(4, 3, pricing), 20000);
+});
+
+test("FREE totals remain zero through five subjects, then add Rp10.000 per subject", () => {
+  for (let count = 1; count <= 10; count += 1) {
+    assert.equal(freeTotal(count), Math.max(0, count - 5) * 10_000, `Gratis ${count} mapel`);
+  }
+});
+
+test("demo event price cases match the advertised 5, 6, and 10 subject totals", () => {
+  const pricing = { vipPrice: 30000, vipIncludedSubjects: 5, vipExtraSubjectPrice: 10000 };
+  for (const [count, freeExpected, vipExpected] of [[5, 0, 30000], [6, 10000, 40000], [7, 20000, 50000], [10, 50000, 80000]]) {
+    assert.equal(freeTotal(count, 5, 10000), freeExpected, `Gratis ${count} mapel`);
+    assert.equal(vipTotal(count, pricing), vipExpected, `VIP ${count} mapel`);
+  }
 });
 
 test("the VIP early benefit is limited to ordinals 1 through 300", () => {

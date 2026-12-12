@@ -7,10 +7,13 @@ import { writeAudit } from "@/server/lib/audit";
 import { invoiceNumber, paymentReference } from "@/server/lib/codes";
 import { AppError, invalidState, notFound } from "@/server/lib/errors";
 import { notify } from "@/server/modules/notifications/service";
+import { getProfile, isProfileComplete } from "@/server/modules/profile/service";
 import { vipAddonPrice } from "@/lib/pricing";
+import { isSubjectForEducationLevel } from "@/lib/registration-flow";
 import { isRegistrationOpen } from "@/server/modules/competitions/service";
-import { activateRegistration, pricingOf } from "@/server/modules/registrations/service";
+import { activateFreeRegistrationIfReady, activateRegistration, pricingOf } from "@/server/modules/registrations/service";
 import { getProvider } from "./provider";
+import { staticQrisConfigured } from "@/server/modules/payments/static-qris";
 import { canReviewUploadedProof, isAllowedPaymentTransition } from "./policies";
 
 /**
@@ -24,7 +27,7 @@ import { canReviewUploadedProof, isAllowedPaymentTransition } from "./policies";
 const OPEN: PaymentStatus[] = ["PENDING", "PROCESSING"];
 const REUSABLE: PaymentStatus[] = [...OPEN, "PENDING_VERIFICATION", "REJECTED"];
 
-/** Buat (atau pakai ulang) tagihan QRIS untuk pendaftaran VIP. Idempoten per idempotencyKey. */
+/** Buat (atau pakai ulang) tagihan QRIS VIP atau biaya mapel Gratis di atas lima. */
 export async function createPayment(actor: Actor, registrationId: string, idempotencyKey: string) {
   if (!/^[\w-]{8,100}$/.test(idempotencyKey)) throw new AppError("VALIDATION", "Idempotency key tidak valid.");
 
@@ -33,12 +36,14 @@ export async function createPayment(actor: Actor, registrationId: string, idempo
     include: { competition: true, user: true },
   });
   if (!reg) throw notFound("Pendaftaran");
-  if (reg.registrationType !== "VIP" || reg.status !== "AWAITING_PAYMENT") {
+  const awaitingVipPayment = reg.registrationType === "VIP" && reg.status === "AWAITING_PAYMENT";
+  const awaitingFreeAddon = reg.registrationType === "FREE" && reg.status === "PENDING_REVIEW" && reg.priceAmount > BigInt(0);
+  if (!awaitingVipPayment && !awaitingFreeAddon) {
     throw invalidState("Pendaftaran ini tidak sedang menunggu pembayaran.");
   }
 
+  if (!(await staticQrisConfigured())) throw new AppError("INVALID_STATE", "QRIS statis panitia belum tersedia. Hubungi administrator.");
   const now = new Date();
-  const provider = getProvider();
   const expiresAt = new Date(now.getTime() + reg.competition.paymentExpiryMinutes * 60_000);
   const result = await db.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${registrationId}, 907114))`;
@@ -53,36 +58,15 @@ export async function createPayment(actor: Actor, registrationId: string, idempo
       orderBy: { createdAt: "desc" },
     });
     if (open) return { payment: open, created: false };
+    const alreadyPaid = await tx.payment.findFirst({ where: { registrationId, purpose: "REGISTRATION", status: "PAID" }, orderBy: { createdAt: "desc" } });
+    if (alreadyPaid) return { payment: alreadyPaid, created: false };
     const payment = await tx.payment.create({
-      data: { registrationId, reference: paymentReference(), invoiceNumber: invoiceNumber(), provider: provider.code, amount: reg.priceAmount, expiresAt, idempotencyKey },
+      data: { registrationId, reference: paymentReference(), invoiceNumber: invoiceNumber(), provider: "STATIC_MANUAL", amount: reg.priceAmount, expiresAt, idempotencyKey, qrPayload: "/api/payments/qris" },
     });
     await tx.paymentStatusHistory.create({ data: { paymentId: payment.id, status: "PENDING", note: "Tagihan QRIS dibuat." } });
     return { payment, created: true };
   });
-  return result.created ? issueCharge(result.payment, { name: reg.fullNameSnapshot, email: reg.user.email }) : result.payment;
-}
-
-/** Minta QRIS ke provider untuk tagihan yang baru dibuat. Gagal → tagihan ditandai FAILED. */
-async function issueCharge(payment: { id: string; reference: string; amount: bigint; expiresAt: Date; provider: string }, customer: { name: string; email: string }) {
-  try {
-    const charge = await getProvider(payment.provider).createCharge({
-      reference: payment.reference,
-      amount: payment.amount,
-      expiresAt: payment.expiresAt,
-      customerName: customer.name,
-      customerEmail: customer.email,
-    });
-    return await db.payment.update({
-      where: { id: payment.id },
-      data: { qrPayload: charge.qrPayload, providerTransactionId: charge.providerTransactionId },
-    });
-  } catch (err) {
-    await db.$transaction(async (tx) => {
-      const result = await tx.payment.updateMany({ where: { id: payment.id, status: "PENDING" }, data: { status: "FAILED", failureReason: "Gagal membuat QRIS di provider" } });
-      if (result.count) await tx.paymentStatusHistory.create({ data: { paymentId: payment.id, previous: "PENDING", status: "FAILED", note: "Provider gagal menerbitkan tagihan QRIS." } });
-    });
-    throw err instanceof AppError ? err : new AppError("PROVIDER_ERROR", "Gagal membuat tagihan. Coba lagi.");
-  }
+  return result.payment;
 }
 
 export const subjectAddonSchema = z.object({
@@ -100,6 +84,10 @@ export const subjectAddonSchema = z.object({
 export async function requestSubjectAddon(actor: Actor, raw: unknown) {
   const input = subjectAddonSchema.parse(raw);
   const ids = [...new Set(input.competitionSubjectIds)].sort();
+  const profile = await getProfile(actor.id);
+  if (!profile || !isProfileComplete(profile) || !profile.educationLevelId) throw invalidState("Lengkapi profil dan jenjang pendidikan sebelum menambah mapel.");
+  const profileEducationLevelId = profile.educationLevelId;
+  const staticQrConfigured = await staticQrisConfigured();
 
   const same = await db.payment.findUnique({ where: { idempotencyKey: input.idempotencyKey } });
   if (same) {
@@ -124,6 +112,7 @@ export async function requestSubjectAddon(actor: Actor, raw: unknown) {
       },
     });
     if (!reg) throw notFound("Pendaftaran");
+    if (!isSubjectForEducationLevel(reg.educationLevelId, profileEducationLevelId)) throw new AppError("VALIDATION", "Jenjang profilmu berbeda dari jenjang pendaftaran ini. Hubungi panitia sebelum menambah mapel.");
     const c = reg.competition;
     if (reg.status !== "ACTIVE") throw invalidState("Tambah mapel bisa dilakukan setelah pendaftaranmu aktif.");
     if (!isRegistrationOpen(c)) throw new AppError("WINDOW_CLOSED", "Tambah mapel hanya bisa selama pendaftaran event dibuka.");
@@ -132,8 +121,8 @@ export async function requestSubjectAddon(actor: Actor, raw: unknown) {
     const byId = new Map(c.subjects.map((s) => [s.id, s]));
     for (const id of ids) {
       const cs = byId.get(id);
-      if (!cs) throw new AppError("VALIDATION", "Mata pelajaran tidak tersedia di event ini.");
-      if (cs.subject.educationLevelId !== reg.educationLevelId) throw new AppError("VALIDATION", `${cs.subject.name} tidak sesuai jenjangmu.`);
+      if (!cs || !cs.subject.isActive) throw new AppError("VALIDATION", "Mata pelajaran tidak tersedia di event ini.");
+      if (!isSubjectForEducationLevel(cs.subject.educationLevelId, profileEducationLevelId)) throw new AppError("VALIDATION", `${cs.subject.name} tidak sesuai jenjang profilmu.`);
       if (owned.has(id)) throw new AppError("CONFLICT", `${cs.subject.name} sudah ada di pendaftaranmu.`);
     }
     if (owned.size + ids.length > c.maxSubjectsVip) {
@@ -154,6 +143,7 @@ export async function requestSubjectAddon(actor: Actor, raw: unknown) {
       await notify(tx, actor.id, "REGISTRATION_ACTIVE", `Mapel ${names} sudah ditambahkan ke pendaftaranmu.`);
       return { added: true as const, payment: null, reg };
     }
+    if (!staticQrConfigured) throw new AppError("INVALID_STATE", "QRIS statis panitia belum diunggah. Hubungi administrator.");
 
     // Tagihan tambah mapel yang masih terbuka: pilihan sama → pakai ulang, beda → batalkan yang lama.
     const now = new Date();
@@ -188,7 +178,8 @@ export async function requestSubjectAddon(actor: Actor, raw: unknown) {
         addonSubjectIds: ids,
         reference: paymentReference(),
         invoiceNumber: invoiceNumber(),
-        provider: getProvider().code,
+        provider: "STATIC_MANUAL",
+        qrPayload: "/api/payments/qris",
         amount,
         expiresAt: new Date(now.getTime() + c.paymentExpiryMinutes * 60_000),
         idempotencyKey: input.idempotencyKey,
@@ -199,8 +190,7 @@ export async function requestSubjectAddon(actor: Actor, raw: unknown) {
   });
 
   if (!result.payment || !("reg" in result) || !result.reg || ("reused" in result && result.reused)) return { added: result.added, payment: result.payment };
-  const payment = await issueCharge(result.payment, { name: result.reg.fullNameSnapshot, email: result.reg.user.email });
-  return { added: false as const, payment };
+  return { added: false as const, payment: result.payment };
 }
 
 /**
@@ -247,10 +237,18 @@ async function markPaid(
   });
   if (transitioned.count !== 1) return false;
   await tx.paymentStatusHistory.create({ data: { paymentId: p.id, actorUserId: opts.verifiedBy?.id, previous: p.status, status: "PAID", method: opts.method, note: opts.reason } });
-  // Tagihan harus milik pendaftaran VIP dengan harga yang sama (pendaftaran bisa dibuat ulang dengan mapel lain).
-  const priceMatches = p.registration.registrationType === "VIP" && p.amount === p.registration.priceAmount;
-  const activated = priceMatches ? await activateRegistration(tx, p.registrationId, opts.paidAt) : false;
-  if (!activated) {
+  // Tagihan harus cocok dengan harga pendaftaran saat ini. Gratis dengan mapel tambahan aktif
+  // hanya setelah bukti promosi juga disetujui.
+  const priceMatches = p.purpose === "REGISTRATION" && p.amount === p.registration.priceAmount && (
+    (p.registration.registrationType === "VIP" && p.registration.status === "AWAITING_PAYMENT") ||
+    (p.registration.registrationType === "FREE" && p.registration.status === "PENDING_REVIEW" && p.amount > BigInt(0))
+  );
+  const activated = priceMatches
+    ? p.registration.registrationType === "VIP"
+      ? await activateRegistration(tx, p.registrationId, opts.paidAt)
+      : await activateFreeRegistrationIfReady(tx, p.registrationId, opts.paidAt)
+    : false;
+  if (!priceMatches || (p.registration.registrationType === "VIP" && !activated)) {
     // Mis. pendaftaran sudah dibatalkan peserta sebelum dana masuk → panitia tindak lanjuti (refund/aktivasi).
     await tx.payment.update({
       where: { id: p.id },
@@ -270,7 +268,7 @@ async function markPaid(
     after: { status: "PAID", method: opts.method },
     reason: opts.reason,
   });
-  if (activated) await notify(tx, p.registration.userId, "PAYMENT_PAID", `Pembayaran ${p.invoiceNumber} diterima. Kamu resmi peserta VIP ${p.registration.competition.name}.`, { email: true });
+  if (activated) await notify(tx, p.registration.userId, "PAYMENT_PAID", `Pembayaran ${p.invoiceNumber} diterima. Pendaftaran ${p.registration.competition.name} telah aktif.`, { email: true });
   return true;
 }
 
@@ -397,6 +395,10 @@ export async function handleWebhook(providerCode: string, headers: Headers, rawB
     await finish("ERROR", undefined, "Referensi tidak dikenal");
     return { status: "ERROR" as const };
   }
+  if (payment.provider !== provider.code) {
+    await finish("INVALID", payment.id, "Provider callback tidak sesuai dengan transaksi.");
+    return { status: "INVALID" as const };
+  }
   if (parsed.amount !== undefined && parsed.amount !== payment.amount) {
     await db.payment.update({ where: { id: payment.id }, data: { failureReason: "ANOMALI: nominal notifikasi provider tidak cocok dengan tagihan" } });
     await finish("ERROR", payment.id, "Nominal notifikasi provider tidak cocok; status tidak diubah");
@@ -505,6 +507,10 @@ export async function reviewPaymentProof(actor: Actor, paymentId: string, raw: u
 export async function verifyManually(actor: Actor, paymentId: string, raw: unknown) {
   const input = manualVerifySchema.parse(raw);
   return db.$transaction(async (tx) => {
+    const payment = await tx.payment.findUnique({ where: { id: paymentId }, select: { status: true, manualProofFileKey: true } });
+    if (!payment || payment.status !== "PENDING_VERIFICATION" || !payment.manualProofFileKey) {
+      throw invalidState("Pembayaran hanya dapat disetujui setelah peserta mengirim bukti yang menunggu verifikasi.");
+    }
     const ok = await markPaid(tx, paymentId, {
       method: "MANUAL",
       paidAt: new Date(),
@@ -523,6 +529,7 @@ export async function verifyManually(actor: Actor, paymentId: string, raw: unkno
 export async function recheckWithProvider(actor: Actor, paymentId: string) {
   const p = await db.payment.findUnique({ where: { id: paymentId } });
   if (!p) throw notFound("Pembayaran");
+  if (p.provider === "STATIC_MANUAL") return { status: p.status, changed: false, manualReviewRequired: true };
   if (!OPEN.includes(p.status) && p.status !== "EXPIRED") return { status: p.status, changed: false };
   const check = await getProvider(p.provider).inquiry(p.reference, p.amount);
   if (check.status === "PAID") {
@@ -591,9 +598,12 @@ export async function listPaymentsAdmin(raw: unknown) {
       include: {
         registration: {
           select: {
+            id: true,
             fullNameSnapshot: true,
             schoolNameSnapshot: true,
             priceAmount: true,
+            registrationType: true,
+            educationLevel: { select: { name: true, code: true } },
             user: { select: { id: true, name: true, email: true } },
             competition: { select: { name: true, vipPrice: true, vipIncludedSubjects: true, vipExtraSubjectPrice: true } },
             subjects: { include: { competitionSubject: { include: { subject: { select: { name: true } } } } } },
@@ -641,6 +651,7 @@ export async function getPaymentDetail(paymentId: string) {
       registration: {
         include: {
           user: { select: { id: true, name: true, email: true } },
+          educationLevel: { select: { name: true, code: true } },
           competition: { select: { name: true, vipPrice: true, vipIncludedSubjects: true, vipExtraSubjectPrice: true } },
           subjects: { include: { competitionSubject: { include: { subject: { select: { name: true } } } } } },
         },
@@ -665,6 +676,7 @@ export function listMyPayments(userId: string) {
       id: true,
       invoiceNumber: true,
       reference: true,
+      provider: true,
       purpose: true,
       addonSubjectIds: true,
       amount: true,

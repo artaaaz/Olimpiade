@@ -10,11 +10,10 @@ import {
   formatCode,
   verifyPath,
   type Certificate,
-  type pendingCertificates,
 } from "@/lib/sample/sertifikat";
 import { VerificationQr } from "./verification-qr";
 
-type Pending = (typeof pendingCertificates)[number];
+type Pending = { id: string; subject: string; event: string; status: string; note: string };
 
 const tints: Record<MerchProduct["tint"], string> = {
   lime: "bg-brand-lime-soft",

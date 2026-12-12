@@ -61,28 +61,41 @@ export class PdfPage {
   }
 
   toBuffer() {
-    const stream = this.ops.join("\n");
-    const objects = [
-      "<< /Type /Catalog /Pages 2 0 R >>",
-      "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${this.width} ${this.height}] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >>`,
-      "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
-      "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>",
-      `<< /Length ${Buffer.byteLength(stream, "latin1")} >>\nstream\n${stream}\nendstream`,
-    ];
-
-    let out = "%PDF-1.4\n";
-    const offsets: number[] = [];
-    objects.forEach((body, i) => {
-      offsets.push(Buffer.byteLength(out, "latin1"));
-      out += `${i + 1} 0 obj\n${body}\nendobj\n`;
-    });
-    const xref = Buffer.byteLength(out, "latin1");
-    out += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
-    out += offsets.map((o) => `${String(o).padStart(10, "0")} 00000 n \n`).join("");
-    out += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
-    return Buffer.from(out, "latin1");
+    return pdfPagesBuffer([this]);
   }
+
+  stream() { return this.ops.join("\n"); }
+}
+
+export function pdfPagesBuffer(pages: PdfPage[]) {
+  if (!pages.length) throw new Error("PDF needs at least one page");
+  const pageStart = 3;
+  const fontRegular = pageStart + pages.length;
+  const fontBold = fontRegular + 1;
+  const streamStart = fontBold + 1;
+  const kids = pages.map((_, index) => `${pageStart + index} 0 R`).join(" ");
+  const objects = [
+    `<< /Type /Catalog /Pages 2 0 R >>`,
+    `<< /Type /Pages /Kids [${kids}] /Count ${pages.length} >>`,
+    ...pages.map((page, index) => `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${page.width} ${page.height}] /Resources << /Font << /F1 ${fontRegular} 0 R /F2 ${fontBold} 0 R >> >> /Contents ${streamStart + index} 0 R >>`),
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>",
+    ...pages.map((page) => {
+      const stream = page.stream();
+      return `<< /Length ${Buffer.byteLength(stream, "latin1")} >>\nstream\n${stream}\nendstream`;
+    }),
+  ];
+  let out = "%PDF-1.4\n";
+  const offsets: number[] = [];
+  objects.forEach((body, index) => {
+    offsets.push(Buffer.byteLength(out, "latin1"));
+    out += `${index + 1} 0 obj\n${body}\nendobj\n`;
+  });
+  const xref = Buffer.byteLength(out, "latin1");
+  out += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  out += offsets.map((offset) => `${String(offset).padStart(10, "0")} 00000 n \n`).join("");
+  out += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
+  return Buffer.from(out, "latin1");
 }
 
 export function pdfResponse(buf: Buffer, filename: string, disposition: "inline" | "attachment" = "attachment") {

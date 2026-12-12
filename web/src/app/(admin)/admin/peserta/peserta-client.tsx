@@ -108,6 +108,9 @@ export function PesertaClient() {
     toast(`${rows.length} data peserta diekspor ke ${name}.csv`);
   };
 
+  // Urutan sort: jenjang mengikuti hierarki pendidikan; status pendaftaran mengikuti alur pendaftaran.
+  const levelRank = (level: string) => Object.keys(levelLabel).indexOf(level);
+  const regOrder = ["DRAFT", "PENDING_REVIEW", "AWAITING_PAYMENT", "ACTIVE", "REJECTED", "CANCELLED"];
   const columns: Column<Participant>[] = [
     {
       key: "name",
@@ -123,7 +126,14 @@ export function PesertaClient() {
         </span>
       ),
     },
-    { key: "whatsapp", header: "WhatsApp", secondary: true, className: "tabular whitespace-nowrap" },
+    {
+      key: "whatsapp",
+      header: "WhatsApp",
+      sortable: true,
+      secondary: true,
+      className: "tabular whitespace-nowrap",
+      sortValue: (p) => Number(p.whatsapp.replace(/\D/g, "")) || 0,
+    },
     {
       key: "school",
       header: "Sekolah",
@@ -137,10 +147,22 @@ export function PesertaClient() {
         </span>
       ),
     },
-    { key: "level", header: "Jenjang", sortable: true, value: (p) => levelLabel[p.level], className: "whitespace-nowrap" },
+    {
+      key: "level",
+      header: "Jenjang",
+      sortable: true,
+      value: (p) => levelLabel[p.level],
+      sortValue: (p) => levelRank(p.level),
+      className: "whitespace-nowrap",
+    },
     {
       key: "reg",
       header: "Pendaftaran",
+      sortable: true,
+      sortValue: (p) => {
+        const r = regOf(p);
+        return r ? regOrder.indexOf(r.status) + 1 : 0;
+      },
       value: (p) => {
         const r = regOf(p);
         return r ? `${r.type} ${r.status}` : "Belum mendaftar";
@@ -157,11 +179,12 @@ export function PesertaClient() {
         );
       },
     },
-    { key: "status", header: "Status akun", sortable: true, render: (p) => <StatusPill status={p.status} /> },
+    { key: "status", header: "Status akun", sortable: true, sortValue: (p) => (p.status === "ACTIVE" ? 1 : 2), render: (p) => <StatusPill status={p.status} /> },
     {
       key: "registeredAt",
       header: "Tanggal daftar",
       sortable: true,
+      sortValue: (p) => Date.parse(p.registeredAt) || 0,
       secondary: true,
       render: (p) => <span className="tabular whitespace-nowrap">{fmtDate(p.registeredAt)}</span>,
     },

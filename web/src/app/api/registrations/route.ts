@@ -28,8 +28,10 @@ export async function POST(request: NextRequest) {
 
   try {
     const input = await request.json();
-    const policyReadSessionId = (await cookies()).get("ac_policy_read")?.value;
-    const registration = await register(actor, input, policyReadSessionId);
+    const cookieStore = await cookies();
+    const policyReadSessionId = cookieStore.get("ac_policy_read")?.value;
+    const consentCompetitionId = cookieStore.get("ac_policy_event")?.value;
+    const registration = await register(actor, input, policyReadSessionId, consentCompetitionId);
     return Response.json({ registration: jsonSafe(registration) }, { status: 201 });
   } catch (error) {
     return errorResponse(error);

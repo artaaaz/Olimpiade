@@ -38,8 +38,9 @@ export function AdminDashboard() {
       <PeriodTabs value={period} onChange={setPeriod} panelId={panelId} />
 
       <div id={panelId} role="tabpanel" aria-label={`Ringkasan ${period}`} className="flex flex-col gap-5">
-        <section aria-label="Indikator utama" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          {data.kpis.map((k) => (
+        <section aria-label="Indikator utama" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          {/* Analisis pendapatan dihapus dari dashboard utama; data keuangan tetap ada di modul lain. */}
+          {data.kpis.filter((k) => k.key !== "pendapatan").map((k) => (
             <KpiCard key={k.key} kpi={k} compareLabel={compareLabel} />
           ))}
         </section>

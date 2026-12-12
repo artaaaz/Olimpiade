@@ -11,7 +11,8 @@ import { notify } from "@/server/modules/notifications/service";
 import { getProfile, isProfileComplete } from "@/server/modules/profile/service";
 import { awardPoints } from "@/server/modules/loyalty/service";
 import { SETTING_DEFAULTS } from "@/server/lib/settings";
-import { vipTotal, type VipPricing } from "@/lib/pricing";
+import { freeTotal, vipTotal, type VipPricing } from "@/lib/pricing";
+import { consentMatchesEvent, hasSubjectsForCheckout, isSubjectForEducationLevel } from "@/lib/registration-flow";
 import { grantKisiSlots } from "@/server/modules/kisi/service";
 import {
   isVipEarlyEligible,
@@ -81,14 +82,15 @@ const requirementInput = z
 export const registerSchema = z.object({
   competitionId: z.string().uuid(),
   registrationType: z.enum(["FREE", "VIP"]),
-  competitionSubjectIds: z.array(z.string().uuid()).min(1, "Pilih minimal satu mata pelajaran"),
+  competitionSubjectIds: z.array(z.string().uuid()).refine(hasSubjectsForCheckout, "Pilih minimal satu mata pelajaran"),
   agreeTerms: z.literal(true, { error: "Setujui syarat & ketentuan" }),
   requirements: z.array(requirementInput).default([]),
 });
 
-export async function register(actor: Actor, raw: unknown, policyReadSessionId?: string) {
+export async function register(actor: Actor, raw: unknown, policyReadSessionId?: string, consentCompetitionId?: string) {
   const input = registerSchema.parse(raw);
   if (!policyReadSessionId) throw new AppError("VALIDATION", "Buka buku panduan dan setujui kebijakan sebelum mendaftar event.");
+  if (!consentMatchesEvent(consentCompetitionId, input.competitionId)) throw new AppError("VALIDATION", "Persetujuan buku panduan tidak cocok dengan event yang dipilih. Buka kembali PDF dari halaman event tersebut.");
   const subjectIds = [...new Set(input.competitionSubjectIds)];
   const requestedVip = input.registrationType === "VIP";
 
@@ -115,7 +117,7 @@ export async function register(actor: Actor, raw: unknown, policyReadSessionId?:
     const policySetting = await tx.setting.findUnique({ where: { key: "privacy.policy_version" }, select: { value: true } });
     const policyVersion = typeof policySetting?.value === "string" ? policySetting.value : SETTING_DEFAULTS["privacy.policy_version"];
     const policyReceipt = await tx.policyReadSession.updateMany({
-      where: { id: policyReadSessionId, userId: actor.id, documentVersion: policyVersion, completedAt: { not: null }, consentedAt: { not: null }, consumedAt: null, expiresAt: { gt: now } },
+      where: { id: policyReadSessionId, userId: actor.id, documentVersion: policyVersion, consentedAt: { not: null }, consumedAt: null, expiresAt: { gt: now } },
       data: { consumedAt: now },
     });
     if (!policyReceipt.count) throw new AppError("VALIDATION", "Persetujuan buku panduan tidak ditemukan, kedaluwarsa, atau sudah digunakan. Buka kembali dari halaman Event.");
@@ -144,8 +146,8 @@ export async function register(actor: Actor, raw: unknown, policyReadSessionId?:
     const byId = new Map(c.subjects.map((s) => [s.id, s]));
     for (const id of subjectIds) {
       const cs = byId.get(id);
-      if (!cs) throw new AppError("VALIDATION", "Mata pelajaran tidak tersedia di event ini.");
-      if (cs.subject.educationLevelId !== profile!.educationLevelId) {
+      if (!cs || !cs.subject.isActive) throw new AppError("VALIDATION", "Mata pelajaran tidak tersedia di event ini.");
+      if (!isSubjectForEducationLevel(cs.subject.educationLevelId, profile!.educationLevelId!)) {
         throw new AppError("VALIDATION", `${cs.subject.name} tidak sesuai jenjang di profilmu.`);
       }
     }
@@ -155,7 +157,7 @@ export async function register(actor: Actor, raw: unknown, policyReadSessionId?:
       const given = new Map(input.requirements.map((r) => [r.freeRequirementId, r]));
       for (const req of c.freeRequirements) {
         const g = given.get(req.id);
-        const filled = g && (req.inputType === "FILE_UPLOAD" ? g.fileKeys.length >= req.minFiles : !!g.valueText);
+        const filled = g && (req.inputType === "FILE_UPLOAD" ? g.fileKeys.length >= req.minFiles : !!g.valueText) && (req.sortOrder !== 1 || Boolean(g.valueText?.trim()));
         if (req.isRequired && !filled) {
           const need = req.inputType === "FILE_UPLOAD" && req.minFiles > 1 ? ` (minimal ${req.minFiles} bukti)` : "";
           throw new AppError("VALIDATION", `Syarat "${req.title}" belum dipenuhi${need}.`);
@@ -180,7 +182,7 @@ export async function register(actor: Actor, raw: unknown, policyReadSessionId?:
       schoolNameSnapshot: profile!.schoolName,
       fullNameSnapshot: profile!.fullName,
       // VIP: harga dasar + mapel tambahan (mis. Rp30.000 termasuk 5 mapel, +Rp10.000/mapel).
-      priceAmount: isVip ? vipPriceOf(c, subjectIds.length) : BigInt(0),
+      priceAmount: isVip ? vipPriceOf(c, subjectIds.length) : BigInt(freeTotal(subjectIds.length, 5, Number(c.vipExtraSubjectPrice))),
       submittedAt: now,
       activatedAt: null,
       subjectsLockedAt: null,
@@ -239,7 +241,9 @@ export async function register(actor: Actor, raw: unknown, policyReadSessionId?:
       "REGISTRATION_SUBMITTED",
       isVip
         ? `Selesaikan pembayaran VIP untuk ${c.name} agar pendaftaranmu aktif.`
-        : `Syarat pendaftaran Gratis ${c.name} sedang diperiksa panitia.`,
+        : data.priceAmount > BigInt(0)
+          ? `Syarat pendaftaran Gratis ${c.name} sedang diperiksa. Selesaikan juga pembayaran mapel tambahan agar pendaftaran aktif.`
+          : `Syarat pendaftaran Gratis ${c.name} sedang diperiksa panitia.`,
     );
     return reg;
   });
@@ -250,12 +254,12 @@ type PricedCompetition = { vipPrice: bigint; vipIncludedSubjects: number; vipExt
 /**
  * Aturan harga sebuah event dalam bentuk yang dipakai `@/lib/pricing`.
  * VIP : Rp30.000 termasuk 5 mapel, +Rp10.000/mapel tambahan.
- * FREE: Rp0 termasuk `maxSubjectsFree` mapel, +Rp10.000/mapel tambahan (dibeli setelah disetujui).
+ * FREE: Rp0 termasuk lima mapel pertama, +Rp10.000/mapel tambahan.
  */
 export function pricingOf(c: PricedCompetition, type: "VIP" | "FREE" = "VIP"): VipPricing {
   return type === "VIP"
     ? { vipPrice: Number(c.vipPrice), vipIncludedSubjects: c.vipIncludedSubjects, vipExtraSubjectPrice: Number(c.vipExtraSubjectPrice) }
-    : { vipPrice: 0, vipIncludedSubjects: c.maxSubjectsFree ?? 5, vipExtraSubjectPrice: Number(c.vipExtraSubjectPrice) };
+    : { vipPrice: 0, vipIncludedSubjects: 5, vipExtraSubjectPrice: Number(c.vipExtraSubjectPrice) };
 }
 
 /** Total harga VIP untuk sejumlah mapel, dihitung di server (tidak percaya angka dari klien). */
@@ -334,6 +338,32 @@ export async function activateRegistration(tx: Tx, registrationId: string, now =
   return true;
 }
 
+/** Aktifkan FREE hanya setelah seluruh bukti disetujui dan biaya mapel tambahan (jika ada) lunas. */
+export async function activateFreeRegistrationIfReady(tx: Tx, registrationId: string, now = new Date()) {
+  const registration = await tx.registration.findUnique({
+    where: { id: registrationId },
+    include: { competition: { include: { freeRequirements: { where: { isActive: true, isRequired: true }, orderBy: { sortOrder: "asc" } } } } },
+  });
+  if (!registration || registration.registrationType !== "FREE" || registration.status !== "PENDING_REVIEW") return false;
+  const required = registration.competition.freeRequirements;
+  if (!required.length) return false;
+  const submissions = await tx.registrationRequirementSubmission.findMany({ where: { registrationId, freeRequirementId: { in: required.map((item) => item.id) } } });
+  const byId = new Map(submissions.map((item) => [item.freeRequirementId, item]));
+  const evidenceComplete = required.every((requirement) => {
+    const submission = byId.get(requirement.id);
+    if (!submission || submission.status !== "APPROVED") return false;
+    const fileCount = submission.fileKeys.length || (submission.fileKey ? 1 : 0);
+    const validInput = requirement.inputType === "FILE_UPLOAD" ? fileCount >= requirement.minFiles : Boolean(submission.valueText?.trim());
+    return validInput && (requirement.sortOrder !== 1 || Boolean(submission.valueText?.trim()));
+  });
+  if (!evidenceComplete) return false;
+  if (registration.priceAmount > BigInt(0)) {
+    const paid = await tx.payment.findFirst({ where: { registrationId, purpose: "REGISTRATION", status: "PAID", amount: registration.priceAmount }, select: { id: true } });
+    if (!paid) return false;
+  }
+  return activateRegistration(tx, registrationId, now);
+}
+
 export const reviewSchema = z.discriminatedUnion("decision", [
   z.object({ decision: z.literal("APPROVE"), note: z.string().trim().max(500).optional() }),
   z.object({ decision: z.literal("REJECT"), note: z.string().trim().min(5, "Alasan penolakan minimal 5 karakter").max(500) }),
@@ -371,6 +401,7 @@ export async function reviewFreeEvidence(actor: Actor, submissionId: string, raw
       if (count < submission.freeRequirement.minFiles) {
         throw invalidState("Jumlah file bukti belum memenuhi syarat.");
       }
+      if (submission.freeRequirement.sortOrder === 1 && !submission.valueText?.trim()) throw invalidState("Username Instagram belum diisi peserta.");
     }
 
     const now = new Date();
@@ -400,7 +431,7 @@ export async function reviewFreeEvidence(actor: Actor, submissionId: string, raw
     if (approve) {
       const states = await tx.registrationRequirementSubmission.findMany({
         where: { registrationId: reg.id, freeRequirement: { isActive: true, isRequired: true } },
-        select: { freeRequirementId: true, status: true, fileKey: true, fileKeys: true, valueText: true, freeRequirement: { select: { inputType: true, minFiles: true } } },
+        select: { freeRequirementId: true, status: true, fileKey: true, fileKeys: true, valueText: true, freeRequirement: { select: { inputType: true, minFiles: true, sortOrder: true } } },
       });
       const approvedById = new Map(states.map((item) => [item.freeRequirementId, item]));
       allApproved = reg.competition.freeRequirements.every((requirement) => {
@@ -408,17 +439,20 @@ export async function reviewFreeEvidence(actor: Actor, submissionId: string, raw
         if (!item || item.status !== "APPROVED") return false;
         if (item.freeRequirement.inputType !== "FILE_UPLOAD") return Boolean(item.valueText?.trim());
         const count = item.fileKeys.length || (item.fileKey ? 1 : 0);
-        return count >= requirement.minFiles;
+        return count >= requirement.minFiles && (requirement.sortOrder !== 1 || Boolean(item.valueText?.trim()));
       });
-      if (allApproved) await activateRegistration(tx, reg.id, now);
+      if (allApproved) await activateFreeRegistrationIfReady(tx, reg.id, now);
     }
 
-    const nextStatus = approve ? (allApproved ? "ACTIVE" : reg.status) : "REJECTED";
+    const activeRegistration = approve && allApproved
+      ? await tx.registration.findUnique({ where: { id: reg.id }, select: { status: true } })
+      : null;
+    const nextStatus = approve ? (activeRegistration?.status === "ACTIVE" ? "ACTIVE" : reg.status) : "REJECTED";
     const updatedRegistration = await tx.registration.update({
       where: { id: reg.id },
       data: {
         ...(nextStatus === "REJECTED" ? { status: "REJECTED" as const } : {}),
-        ...(allApproved ? { reviewedById: actor.id, reviewNote: input.note } : {}),
+        ...(activeRegistration?.status === "ACTIVE" ? { reviewedById: actor.id, reviewNote: input.note } : {}),
       },
     });
     await writeAudit(tx, {
@@ -470,13 +504,13 @@ export async function reviewFreeRegistration(
     if (approve && opts.approvePendingEvidence) {
       const pending = await tx.registrationRequirementSubmission.findMany({
         where: { registrationId, status: "SUBMITTED", freeRequirement: { isActive: true, isRequired: true } },
-        include: { freeRequirement: { select: { inputType: true, minFiles: true } } },
+        include: { freeRequirement: { select: { inputType: true, minFiles: true, sortOrder: true } } },
       });
       for (const submission of pending) {
         const files = submission.fileKeys.length ? submission.fileKeys : submission.fileKey ? [submission.fileKey] : [];
-        const enough = submission.freeRequirement.inputType === "FILE_UPLOAD"
+        const enough = (submission.freeRequirement.inputType === "FILE_UPLOAD"
           ? files.length >= submission.freeRequirement.minFiles
-          : Boolean(submission.valueText?.trim());
+          : Boolean(submission.valueText?.trim())) && (submission.freeRequirement.sortOrder !== 1 || Boolean(submission.valueText?.trim()));
         if (!enough) continue; // dibiarkan → cek kelengkapan di bawah menolak persetujuan
         await tx.registrationRequirementSubmission.update({
           where: { id: submission.id },
@@ -508,7 +542,7 @@ export async function reviewFreeRegistration(
         const item = byRequirement.get(requirement.id);
         const complete = item && item.status === "APPROVED" && (requirement.inputType === "FILE_UPLOAD"
           ? (item.fileKeys.length || (item.fileKey ? 1 : 0)) >= requirement.minFiles
-          : Boolean(item.valueText?.trim()));
+          : Boolean(item.valueText?.trim())) && (requirement.sortOrder !== 1 || Boolean(item.valueText?.trim()));
         if (!complete) {
           throw invalidState(
             opts.approvePendingEvidence
@@ -518,7 +552,7 @@ export async function reviewFreeRegistration(
         }
       }
     }
-    if (approve) await activateRegistration(tx, registrationId, now);
+    const activated = approve ? await activateFreeRegistrationIfReady(tx, registrationId, now) : false;
     if (!approve) {
       const pending = await tx.registrationRequirementSubmission.findMany({
         where: { registrationId, status: "SUBMITTED" },
@@ -547,15 +581,8 @@ export async function reviewFreeRegistration(
       data: { reviewedById: actor.id, reviewNote: input.note, ...(approve ? {} : { status: "REJECTED" }) },
     });
     await writeAudit(tx, { actor, action: approve ? "REGISTRATION.APPROVE" : "REGISTRATION.REJECT", entityType: "registrations", entityId: registrationId, before: { status: reg.status }, after: { status: updated.status }, reason: input.note });
-    await notify(
-      tx,
-      reg.userId,
-      approve ? "REGISTRATION_ACTIVE" : "REGISTRATION_REJECTED",
-      approve
-        ? `Syarat Gratis disetujui. Kamu resmi terdaftar di ${reg.competition.name}.`
-        : `Syarat Gratis ditolak: ${input.note}. Perbaiki syarat atau pilih jalur VIP.`,
-      { email: true },
-    );
+    if (activated) await notify(tx, reg.userId, "REGISTRATION_ACTIVE", `Syarat Gratis disetujui. Kamu resmi terdaftar di ${reg.competition.name}.`, { email: true });
+    if (!approve) await notify(tx, reg.userId, "REGISTRATION_REJECTED", `Syarat Gratis ditolak: ${input.note}. Perbaiki syarat atau pilih jalur VIP.`, { email: true });
     return updated;
   });
 }
@@ -572,7 +599,7 @@ export async function resubmitRequirements(actor: Actor, registrationId: string,
   if (new Set(ids).size !== ids.length) throw new AppError("VALIDATION", "Syarat bukti tidak boleh dikirim ganda.");
   const validRequirements = await db.freeRequirement.findMany({
     where: { id: { in: ids }, competitionId: registration.competitionId, isActive: true, isRequired: true, inputType: "FILE_UPLOAD" },
-    select: { id: true, title: true, minFiles: true },
+    select: { id: true, title: true, minFiles: true, sortOrder: true },
   });
   if (validRequirements.length !== ids.length) throw new AppError("VALIDATION", "Terdapat referensi syarat yang tidak tersedia untuk event ini.");
   const byReq = new Map(validRequirements.map((r) => [r.id, r]));
@@ -581,6 +608,7 @@ export async function resubmitRequirements(actor: Actor, registrationId: string,
     if (r.fileKeys.length < req.minFiles) {
       throw new AppError("VALIDATION", `Syarat "${req.title}" belum dipenuhi (minimal ${req.minFiles} bukti).`);
     }
+    if (req.sortOrder === 1 && !r.valueText?.trim()) throw new AppError("VALIDATION", "Username Instagram wajib diisi.");
   }
   await validateEvidenceKeys(actor.id, registration.competitionId, requirements);
   return db.$transaction(async (tx) => {

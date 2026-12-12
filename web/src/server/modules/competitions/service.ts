@@ -2,10 +2,11 @@ import "server-only";
 import { z } from "zod";
 import type { CompetitionStatus } from "@/generated/prisma/client";
 import type { Actor } from "@/server/auth/session";
-import { db } from "@/server/db";
+import { db, type Tx } from "@/server/db";
 import { writeAudit } from "@/server/lib/audit";
 import { AppError, invalidState, notFound } from "@/server/lib/errors";
 import { slugify } from "@/server/lib/codes";
+import { isCurrentFreeEvidenceConfiguration } from "@/server/modules/registrations/policies";
 
 /** UI-ADM-05 Event & jadwal ujian per mapel. */
 
@@ -92,7 +93,7 @@ export function listCompetitionsAdmin() {
   });
 }
 
-export async function saveCompetition(actor: Actor, raw: unknown, id?: string) {
+export async function saveCompetition(actor: Actor, raw: unknown, id?: string, afterSave?: (tx: Tx, competitionId: string) => Promise<void>) {
   const data = competitionSchema.parse(raw);
   const slug = slugify(data.slug || data.name);
   return db.$transaction(async (tx) => {
@@ -110,6 +111,7 @@ export async function saveCompetition(actor: Actor, raw: unknown, id?: string) {
     const row = id
       ? await tx.competition.update({ where: { id }, data: { ...data, slug, updatedById: actor.id } })
       : await tx.competition.create({ data: { ...data, slug, createdById: actor.id, updatedById: actor.id } });
+    if (afterSave) await afterSave(tx, row.id);
     await writeAudit(tx, { actor, action: id ? "COMPETITION.UPDATE" : "COMPETITION.CREATE", entityType: "competitions", entityId: row.id, before, after: row });
     return row;
   });
@@ -126,13 +128,16 @@ const TRANSITIONS: Record<CompetitionStatus, CompetitionStatus[]> = {
 
 export async function changeCompetitionStatus(actor: Actor, id: string, next: CompetitionStatus, reason?: string) {
   return db.$transaction(async (tx) => {
-    const c = await tx.competition.findUnique({ where: { id }, include: { _count: { select: { subjects: true } } } });
+    const c = await tx.competition.findUnique({ where: { id }, include: { _count: { select: { subjects: true } }, freeRequirements: { where: { isActive: true, isRequired: true }, orderBy: { sortOrder: "asc" } } } });
     if (!c) throw notFound("Event");
     if (!TRANSITIONS[c.status].includes(next)) {
       throw invalidState(`Status event tidak bisa diubah dari ${c.status} ke ${next}.`);
     }
     if (next === "PUBLISHED" && c._count.subjects === 0) {
       throw new AppError("VALIDATION", "Event harus punya minimal satu mata pelajaran sebelum diterbitkan.");
+    }
+    if (next === "PUBLISHED" && c.freeRegistrationEnabled && !isCurrentFreeEvidenceConfiguration(c.freeRequirements)) {
+      throw new AppError("VALIDATION", "Lengkapi lima persyaratan Gratis event sebelum menerbitkan event.");
     }
     const row = await tx.competition.update({ where: { id }, data: { status: next, updatedById: actor.id } });
     await writeAudit(tx, { actor, action: "COMPETITION.STATUS", entityType: "competitions", entityId: id, before: { status: c.status }, after: { status: next }, reason });

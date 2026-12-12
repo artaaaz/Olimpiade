@@ -29,3 +29,19 @@ export function isVipEarlyEligible(ordinal: number, limit = VIP_EARLY_BENEFIT_LI
 export function hasRequiredEvidence(fileCount: number, minimumFiles: number) {
   return Number.isInteger(fileCount) && fileCount >= minimumFiles && minimumFiles > 0;
 }
+
+/** Hard cap package-based kisi access even if an event's legacy setting is higher. */
+export function kisiAllowance(type: "VIP" | "FREE", configured: number) {
+  return Math.max(0, Math.min(type === "VIP" ? 2 : 1, configured));
+}
+
+export function hasKisiEntitlement(input: {
+  status: string;
+  registrationType: "VIP" | "FREE";
+  earlySlotGranted: boolean;
+  priceAmount: bigint;
+  paidAmounts: readonly bigint[];
+}) {
+  const paymentVerified = (input.registrationType === "FREE" && input.priceAmount === BigInt(0)) || input.paidAmounts.some((amount) => amount === input.priceAmount);
+  return input.status === "ACTIVE" && input.earlySlotGranted && paymentVerified;
+}

@@ -1,7 +1,9 @@
 export type ReviewablePaymentStatus = "PENDING" | "PROCESSING" | "PENDING_VERIFICATION" | "REJECTED" | "PAID" | "FAILED" | "EXPIRED" | "CANCELLED";
 
 export function canUploadPaymentProof(status: ReviewablePaymentStatus, expiresAt: Date, now = new Date()) {
-  return (status === "PENDING" || status === "PROCESSING" || status === "REJECTED") && expiresAt.getTime() > now.getTime();
+  // Penolakan admin membuka kesempatan unggah ulang pada transaksi yang sama, walau
+  // batas waktu QRIS awal terlewati. Status PENDING/PROCESSING tetap menghormati expiry.
+  return status === "REJECTED" || ((status === "PENDING" || status === "PROCESSING") && expiresAt.getTime() > now.getTime());
 }
 
 /** A file upload is staging only; only an explicit submit advances payment status. */

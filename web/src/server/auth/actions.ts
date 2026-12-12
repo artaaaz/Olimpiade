@@ -1,10 +1,10 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { Prisma } from "@/generated/prisma/client";
 import { db } from "@/server/db";
-import { isEmailAlreadyRegisteredError, registerSchema } from "@/lib/registration-validation";
+import { registerSchema, registrationFailure } from "@/lib/registration-validation";
 import { DUMMY_HASH, hashPassword, verifyPassword } from "./password";
 import { createSession, destroySession, homeFor } from "./session";
 import { getRegistrationLevelOption, getRegistrationLevelUpsertData } from "@/lib/registration-levels";
@@ -35,33 +35,43 @@ export async function register(_prev: RegisterState, formData: FormData): Promis
   if (!levelChoice) return { fieldErrors: { educationLevelCode: "Pilih jenjang pendidikan yang tersedia." } };
 
   try {
-    const level = await db.educationLevel.upsert({ ...getRegistrationLevelUpsertData(data.educationLevelCode), select: { id: true } });
-    await db.user.create({
-      data: {
-        email: data.email,
-        name: data.name,
-        passwordHash: await hashPassword(data.password),
-        role: "PARTICIPANT",
-        profile: {
-          create: {
-            fullName: data.name,
-            address: data.address,
-            whatsappNumber: data.whatsappNumber,
-            schoolName: data.schoolName,
-            placeOfBirth: data.placeOfBirth,
-            birthDate: new Date(`${data.birthDate}T00:00:00.000Z`),
-            educationLevelId: level.id,
+    const passwordHash = await hashPassword(data.password);
+    await db.$transaction(async (tx) => {
+      const level = await tx.educationLevel.upsert({ ...getRegistrationLevelUpsertData(data.educationLevelCode), select: { id: true } });
+      await tx.user.create({
+        data: {
+          email: data.email,
+          name: data.name,
+          passwordHash,
+          role: "PARTICIPANT",
+          profile: {
+            create: {
+              fullName: data.name,
+              address: data.address,
+              whatsappNumber: data.whatsappNumber,
+              schoolName: data.schoolName,
+              birthDate: new Date(`${data.birthDate}T00:00:00.000Z`),
+              educationLevelId: level.id,
+            },
           },
         },
-      },
+      });
     });
     return { success: "Akun berhasil dibuat. Silakan masuk menggunakan email dan password." };
   } catch (error) {
-    if (error instanceof Prisma.PrismaClientKnownRequestError && isEmailAlreadyRegisteredError(error)) {
-      return { error: "Email sudah terdaftar. Silakan masuk atau gunakan email lain." };
+    const referenceId = randomUUID();
+    const failure = registrationFailure(error, referenceId);
+    if (failure.category !== "duplicate_email") {
+      console.error("[register] account creation failed", {
+        referenceId,
+        category: failure.category,
+        errorName: failure.name,
+        prismaCode: failure.code,
+        target: failure.target,
+        constraint: failure.constraint,
+      });
     }
-    console.error("[register] account creation failed", error);
-    return { error: "Pendaftaran belum berhasil. Coba lagi beberapa saat lagi." };
+    return { error: failure.message };
   }
 }
 

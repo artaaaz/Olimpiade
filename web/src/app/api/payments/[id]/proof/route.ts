@@ -24,8 +24,21 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
   const { id } = await context.params;
   const result = await authorizedPayment(id, actor);
   if (result.error) return result.error;
-  if (!result.payment.manualProofFileKey) return Response.json({ error: "NOT_FOUND" }, { status: 404 });
-  const blob = await get(result.payment.manualProofFileKey, { access: "private" });
+  const requestedKey = new URL(_request.url).searchParams.get("fileKey");
+  let proofKey = result.payment.manualProofFileKey;
+  if (requestedKey) {
+    const histories = await db.paymentStatusHistory.findMany({ where: { paymentId: id }, select: { note: true } });
+    const known = histories.some(({ note }) => {
+      try {
+        const entry = JSON.parse(note ?? "null") as { action?: string; fileKey?: string; previousFileKey?: string } | null;
+        return entry?.action === "PROOF_UPLOADED" && (entry.fileKey === requestedKey || entry.previousFileKey === requestedKey);
+      } catch { return false; }
+    });
+    if (!known || !requestedKey.startsWith(`payment-proofs/${result.payment.registration.userId}/${id}/`)) return Response.json({ error: "NOT_FOUND" }, { status: 404 });
+    proofKey = requestedKey;
+  }
+  if (!proofKey) return Response.json({ error: "NOT_FOUND" }, { status: 404 });
+  const blob = await get(proofKey, { access: "private" });
   if (!blob) return Response.json({ error: "NOT_FOUND" }, { status: 404 });
   return new Response(blob.stream, { headers: { "Content-Type": blob.blob.contentType ?? "application/octet-stream", "Content-Disposition": "inline", "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox", "Cache-Control": "private, no-store" } });
 }
@@ -68,13 +81,23 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     try {
       const result = await db.$transaction(async (tx) => {
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${id}, 552103))`;
-        const current = await tx.payment.findUnique({ where: { id }, select: { status: true, expiresAt: true, manualProofFileKey: true, manualProofUploadKey: true, registration: { select: { userId: true } } } });
+        const current = await tx.payment.findUnique({ where: { id }, select: { status: true, expiresAt: true, manualProofFileKey: true, manualProofUploadedAt: true, manualProofUploadKey: true, registration: { select: { userId: true } } } });
         if (!current || current.registration.userId !== actor.id) throw new Error("payment-state-changed");
         if (current.manualProofUploadKey === idempotencyKey && current.manualProofFileKey) return { status: current.status, duplicate: true };
         if (!canUploadPaymentProof(current.status, current.expiresAt)) throw new Error("payment-state-changed");
         const blob = uploaded;
-        const changed = await tx.payment.updateMany({ where: { id, status: current.status, expiresAt: { gt: new Date() } }, data: { manualProofFileKey: blob.pathname, manualProofUploadedAt: new Date(), manualProofUploadKey: idempotencyKey } });
+        const changed = await tx.payment.updateMany({ where: { id, status: current.status, ...(current.status === "REJECTED" ? {} : { expiresAt: { gt: new Date() } }) }, data: { manualProofFileKey: blob.pathname, manualProofUploadedAt: new Date(), manualProofUploadKey: idempotencyKey } });
         if (changed.count !== 1) throw new Error("payment-state-changed");
+        await tx.paymentStatusHistory.create({
+          data: {
+            paymentId: id,
+            actorUserId: actor.id,
+            previous: current.status,
+            status: current.status,
+            method: "MANUAL",
+            note: JSON.stringify({ action: "PROOF_UPLOADED", previousFileKey: current.manualProofFileKey, fileKey: blob.pathname, uploadedAt: new Date().toISOString() }),
+          },
+        });
         await writeAudit(tx, { actor, action: "PAYMENT.PROOF_UPLOAD", entityType: "payments", entityId: id, before: { status: current.status, proofPresent: Boolean(current.manualProofFileKey) }, after: { status: current.status, proofUploaded: true } });
         return { status: paymentStatusAfterProofUpload(current.status), duplicate: false };
       });
